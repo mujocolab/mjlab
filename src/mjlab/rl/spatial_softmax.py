@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import torch
@@ -22,7 +23,7 @@ class SpatialSoftmax(nn.Module):
   Args:
     height: Height of the input feature maps.
     width: Width of the input feature maps.
-    temperature: Temperature for the spatial softmax. Lower values produce sharper
+    temperature: Positive, finite temperature. Lower values produce sharper
       distributions.
   """
 
@@ -31,6 +32,9 @@ class SpatialSoftmax(nn.Module):
 
   def __init__(self, height: int, width: int, temperature: float = 1.0) -> None:
     super().__init__()
+    if not math.isfinite(temperature) or temperature <= 0.0:
+      raise ValueError("temperature must be positive and finite")
+
     # Create normalised coordinate grids in [-1, 1].
     pos_x, pos_y = torch.meshgrid(
       torch.linspace(-1.0, 1.0, height),
@@ -54,7 +58,10 @@ class SpatialSoftmax(nn.Module):
     B, C, H, W = x.shape
     # Flatten spatial dims: (B, C, H*W).
     features = x.reshape(B, C, -1)
-    # Spatial softmax.
+    if self.temperature < 1.0:
+      # Only center when scaling can overflow. At higher temperatures,
+      # centering first could overflow the range of a low-precision input.
+      features = features - features.amax(dim=-1, keepdim=True)
     weights = torch.softmax(features / self.temperature, dim=-1)
     # Expected coordinates.
     expected_x = (weights * self.pos_x).sum(dim=-1)
