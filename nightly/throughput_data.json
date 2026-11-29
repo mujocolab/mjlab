@@ -8578,5 +8578,38 @@
         "overhead_pct": 60.906144442425216
       }
     ]
+  },
+  {
+    "created_at": "2026-11-29T11:27:09.633023+00:00",
+    "commit": "a982b21",
+    "results": [
+      {
+        "task": "Mjlab-Velocity-Flat-Unitree-Go1",
+        "num_envs": 4096,
+        "num_steps": 200,
+        "decimation": 4,
+        "physics_sps": 1207137.0385421796,
+        "env_sps": 342157.5914019222,
+        "overhead_pct": 71.65544751943533
+      },
+      {
+        "task": "Mjlab-Tracking-Flat-Unitree-G1",
+        "num_envs": 4096,
+        "num_steps": 200,
+        "decimation": 4,
+        "physics_sps": 876848.7911827264,
+        "env_sps": 253487.50974863445,
+        "overhead_pct": 71.09108066320978
+      },
+      {
+        "task": "Mjlab-Lift-Cube-Yam",
+        "num_envs": 4096,
+        "num_steps": 200,
+        "decimation": 4,
+        "physics_sps": 2404847.79495427,
+        "env_sps": 904213.8897138239,
+        "overhead_pct": 62.40036930357922
+      }
+    ]
   }
 ]
