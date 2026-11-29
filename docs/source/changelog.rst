@@ -74,6 +74,9 @@ Changed
 Fixed
 ^^^^^
 
+- The RSL-RL wrapper no longer bootstraps through true terminations that
+  coincide with a time limit.
+
 - ``project_points()`` now keeps the leading dimension for a batch of one and
   returns unbatched projections without an extra dimension.
 - YAM RGB and depth cube-lifting tasks now use separate experiment directories,
