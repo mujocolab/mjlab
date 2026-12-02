@@ -10,6 +10,9 @@ Added
 
 - Added ``play --checkpoint-file latest`` to load the last checkpoint of the newest
   local run. Contribution by @Kaweees.
+- Added ``MotionCommandCfg.adaptive_uniform_mixing`` (``"additive"`` default or
+  ``"mixture"``) so ``adaptive_uniform_ratio`` can act as a scale-invariant uniform
+  floor independent of ``num_envs`` and failure rate :issue:`1153`.
 - Added ``GridPatternCfg.offset`` to shift the ray grid in frame-local XY.
 - ``GridPatternCfg.resolution`` accepts a per-axis ``(x, y)`` tuple.
 - Added a ``cu126`` extra (``uv sync --extra cu126``) that installs torch built for
