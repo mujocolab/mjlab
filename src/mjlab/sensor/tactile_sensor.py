@@ -20,6 +20,7 @@ import torch
 from mjlab.entity import Entity
 from mjlab.sensor.builtin_sensor import ObjRef
 from mjlab.sensor.sensor import Sensor, SensorCfg
+from mjlab.utils.lab_api.math import matrix_from_quat
 
 if TYPE_CHECKING:
   from mjlab.viewer.debug_visualizer import DebugVisualizer
@@ -173,7 +174,7 @@ class TactileSensor(Sensor[TactileData]):
     """World positions of the taxels [B, R * C, 3], in row-major grid order."""
     assert self._mjdata is not None and self._taxels_local is not None
     pos = self._mjdata.geom_xpos[:, self._taxel_geom_id]
-    mat = self._mjdata.geom_xmat[:, self._taxel_geom_id].view(-1, 3, 3)
+    mat = matrix_from_quat(self._mjdata.geom_xquat[:, self._taxel_geom_id])
     return pos[:, None] + self._taxels_local @ mat.transpose(1, 2)
 
   def debug_vis(self, visualizer: DebugVisualizer) -> None:

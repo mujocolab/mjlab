@@ -29,7 +29,7 @@ _MARK_MAP = {
 # collide and what contact type they produce. CollisionCfg always writes these.
 _GEOM_STRUCTURAL_FIELDS = ("contype", "conaffinity", "condim", "priority")
 # Continuous contact parameters; None inherits the compiled XML value.
-_GEOM_TUNING_FIELDS = ("friction", "solref", "solimp", "margin", "gap", "solmix")
+_GEOM_TUNING_FIELDS = ("friction", "solref", "solimp", "margin", "gap")
 _GEOM_COLLISION_FIELDS = _GEOM_STRUCTURAL_FIELDS + _GEOM_TUNING_FIELDS
 # Fields written element-wise into a fixed-size MuJoCo array.
 _GEOM_ARRAY_FIELDS = ("friction", "solref", "solimp")
@@ -59,9 +59,6 @@ def _validate_geom_attr(name: str, value) -> None:
     elif name in ("contype", "conaffinity", "priority", "margin", "gap"):
       if v < 0:
         raise ValueError(f"{name} must be non-negative, got {v}{where}")
-    elif name == "solmix":
-      if not 0 <= v <= 1:
-        raise ValueError(f"solmix must be in [0, 1], got {v}{where}")
 
 
 def _set_geom_attr(geom: mujoco.MjsGeom, name: str, value) -> None:
@@ -341,8 +338,6 @@ class GeomCfg(SpecCfg):
   """Detection margin. Contacts are generated when geom distance < margin."""
   gap: float | dict[str, float] | None = None
   """Gap for solver inclusion. Contact included when dist < margin - gap."""
-  solmix: float | dict[str, float] | None = None
-  """Mixing weight for blending solver parameters between geom pairs."""
 
   _PATCH_FIELDS = ("group",) + _GEOM_COLLISION_FIELDS
 
@@ -374,8 +369,8 @@ class CollisionCfg(SpecCfg):
   geom; add a catch-all ``".*"`` entry for the default case.
 
   Continuous contact parameters (``friction``, ``solref``, ``solimp``,
-  ``margin``, ``gap``, ``solmix``) are optional patches: None inherits the
-  compiled XML value.
+  ``margin``, ``gap``) are optional patches: None inherits the compiled XML
+  value.
 
   With ``disable_other_geoms=True`` (the default), every geom *not* matched
   by ``geom_names_expr`` has its contype and conaffinity zeroed, so a single
@@ -402,8 +397,6 @@ class CollisionCfg(SpecCfg):
   """Detection margin. Contacts are generated when geom distance < margin."""
   gap: float | dict[str, float] | None = None
   """Gap for solver inclusion. Contact included when dist < margin - gap."""
-  solmix: float | dict[str, float] | None = None
-  """Mixing weight for blending solver parameters between geom pairs."""
   disable_other_geoms: bool = True
   """Whether to disable collision for non-matching geoms."""
 
