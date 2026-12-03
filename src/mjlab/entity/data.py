@@ -9,7 +9,6 @@ import torch
 from mjlab.utils.lab_api.math import (
   quat_apply,
   quat_apply_inverse,
-  quat_from_matrix,
   quat_mul,
 )
 
@@ -347,8 +346,7 @@ class EntityData:
   def geom_pose_w(self) -> torch.Tensor:
     """Geom pose in world frame. Shape (num_envs, num_geoms, 7)."""
     pos_w = self.data.geom_xpos[:, self.indexing.geom_ids]
-    xmat = self.data.geom_xmat[:, self.indexing.geom_ids]
-    quat_w = quat_from_matrix(xmat)
+    quat_w = self.data.geom_xquat[:, self.indexing.geom_ids]
     return torch.cat([pos_w, quat_w], dim=-1)
 
   @property
@@ -366,8 +364,7 @@ class EntityData:
   def site_pose_w(self) -> torch.Tensor:
     """Site pose in world frame. Shape (num_envs, num_sites, 7)."""
     pos_w = self.data.site_xpos[:, self.indexing.site_ids]
-    mat_w = self.data.site_xmat[:, self.indexing.site_ids]
-    quat_w = quat_from_matrix(mat_w)
+    quat_w = self.data.site_xquat[:, self.indexing.site_ids]
     return torch.cat([pos_w, quat_w], dim=-1)
 
   @property

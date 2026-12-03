@@ -21,6 +21,7 @@ from mjlab.entity.variants import (
   build_variant_model,
 )
 from mjlab.sim.sim import Simulation, SimulationCfg
+from mjlab.utils.lab_api.math import matrix_from_quat
 from mjlab.viewer.model_sync import (
   disable_model_sameframe_shortcuts,
   sync_model_fields,
@@ -1374,7 +1375,7 @@ def test_viser_builds_per_world_mesh_handles_for_variants():
     assert sum(len(mg.env_ids) for mg in groups) >= env.num_envs
 
     body_xpos = env.sim.data.xpos.cpu().numpy()
-    body_xmat = env.sim.data.xmat.cpu().numpy()
+    body_xmat = matrix_from_quat(env.sim.data.xquat.cpu()).numpy()
     mocap_pos = (
       env.sim.data.mocap_pos.cpu().numpy() if env.sim.mj_model.nmocap > 0 else None
     )
@@ -1507,7 +1508,7 @@ def test_viser_convex_hulls_are_per_variant():
     )
 
     body_xpos = env.sim.data.xpos.cpu().numpy()
-    body_xmat = env.sim.data.xmat.cpu().numpy()
+    body_xmat = matrix_from_quat(env.sim.data.xquat.cpu()).numpy()
     scene.show_convex_hull = True
     scene.show_only_selected = True
     for target_env in range(env.num_envs):

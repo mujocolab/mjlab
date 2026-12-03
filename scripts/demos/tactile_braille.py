@@ -38,6 +38,7 @@ from mjlab.envs import ManagerBasedRlEnv, ManagerBasedRlEnvCfg
 from mjlab.rl import RslRlVecEnvWrapper
 from mjlab.scene import SceneCfg
 from mjlab.sensor import TactileSensor
+from mjlab.utils.lab_api.math import matrix_from_quat
 from mjlab.utils.spec_config import CollisionCfg
 from mjlab.utils.torch import configure_torch_backends
 from mjlab.viewer import NativeMujocoViewer, ViserPlayViewer
@@ -403,7 +404,7 @@ class ReadingPolicy:
     # The plaque frame in the world; the stroke is planned in that frame.
     plaque = model.body("exhibit/plaque").id
     self.plaque_pos = env.sim.data.xpos[0, plaque].cpu().numpy().astype(float)
-    self.plaque_rot = env.sim.data.xmat[0, plaque].view(3, 3).cpu().numpy()
+    self.plaque_rot = matrix_from_quat(env.sim.data.xquat[0, plaque]).cpu().numpy()
 
     # Pad geometry in the hand frame, at the reading pose.
     taxels = self.sensor.taxel_pos_w()[0].cpu().numpy() - np.array(HAND_START)

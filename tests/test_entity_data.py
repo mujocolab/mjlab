@@ -24,7 +24,7 @@ from mjlab.envs.mdp.terminations import bad_orientation
 from mjlab.managers.reward_manager import RewardTermCfg
 from mjlab.sim.sim import MujocoCfg, Simulation, SimulationCfg
 from mjlab.tasks.velocity.mdp.rewards import upright
-from mjlab.utils.lab_api.math import quat_apply, quat_apply_inverse
+from mjlab.utils.lab_api.math import matrix_from_quat, quat_apply, quat_apply_inverse
 
 FLOATING_BASE_XML = """
 <mujoco>
@@ -671,3 +671,45 @@ def test_qfrc_external_matches_mj_applyFT(device):
   assert torch.allclose(
     entity.data.qfrc_external, expected[joint_v_adr].unsqueeze(0), atol=1e-5
   )
+
+
+TILTED_LINK_XML = """
+<mujoco>
+  <worldbody>
+    <body name="link" pos="0 0 0.5">
+      <joint name="hinge" type="hinge" axis="1 1 0"/>
+      <geom name="box" type="box" size="0.1 0.2 0.3" pos="0.1 0 0" euler="30 0 45"/>
+      <site name="tip" pos="0 0 0.3" euler="0 60 0"/>
+    </body>
+  </worldbody>
+</mujoco>
+"""
+
+
+def test_geom_and_site_poses_match_mujoco(device):
+  """Geom and site poses should match the frames computed by CPU MuJoCo."""
+  cfg = EntityCfg(spec_fn=lambda: mujoco.MjSpec.from_string(TILTED_LINK_XML))
+  entity = Entity(cfg)
+  entity, sim = initialize_entity_with_sim(entity, device)
+
+  entity.write_joint_state_to_sim(
+    torch.tensor([[0.7]], device=device), torch.tensor([[0.0]], device=device)
+  )
+  sim.forward()
+
+  mjd = mujoco.MjData(sim.mj_model)
+  mjd.qpos[:] = sim.data.qpos[0].cpu().numpy()
+  mujoco.mj_kinematics(sim.mj_model, mjd)
+
+  geom_id = int(entity.indexing.geom_ids[0].item())
+  site_id = int(entity.indexing.site_ids[0].item())
+  cases = (
+    (entity.data.geom_pose_w, mjd.geom_xpos[geom_id], mjd.geom_xmat[geom_id]),
+    (entity.data.site_pose_w, mjd.site_xpos[site_id], mjd.site_xmat[site_id]),
+  )
+  for pose_w, xpos, xmat in cases:
+    pos = torch.from_numpy(xpos).to(device=device, dtype=torch.float32)
+    mat = torch.from_numpy(xmat.reshape(3, 3)).to(device=device, dtype=torch.float32)
+    assert torch.allclose(pose_w[0, 0, :3], pos, atol=1e-5)
+    # Compare rotation matrices, since q and -q are the same orientation.
+    assert torch.allclose(matrix_from_quat(pose_w[0, 0, 3:]), mat, atol=1e-5)
