@@ -34,6 +34,14 @@ Added
 Changed
 ^^^^^^^
 
+- Upgraded MuJoCo and MuJoCo Warp to 4.1.0. MuJoCo Warp 4.1 keeps body, inertia, geom
+  and site orientations as quaternions only, so ``sim.data`` no longer has ``xmat``,
+  ``ximat``, ``geom_xmat`` or ``site_xmat``. Read ``xquat``, ``xiquat``,
+  ``geom_xquat`` and ``site_xquat`` instead. Geom and site quaternions in
+  ``EntityData`` now come from these fields directly, so their sign can differ from
+  before.
+- Removed ``solmix`` from ``GeomCfg`` and ``CollisionCfg``. MuJoCo 4.1 removed the
+  per-geom ``solmix`` attribute.
 - ``demo`` downloads its checkpoint and motion from a GitHub release instead of
   Google Cloud Storage.
 - Upgraded MuJoCo and MuJoCo Warp to 4.0.1. mjlab now depends on ``mujoco-core``

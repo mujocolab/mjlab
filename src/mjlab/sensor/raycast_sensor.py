@@ -22,7 +22,7 @@ from mujoco_warp import rays
 from mjlab.entity import Entity
 from mjlab.sensor.builtin_sensor import ObjRef
 from mjlab.sensor.sensor import Sensor, SensorCfg
-from mjlab.utils.lab_api.math import quat_from_matrix
+from mjlab.utils.lab_api.math import matrix_from_quat, quat_from_matrix
 
 if TYPE_CHECKING:
   from mjlab.sensor.sensor_context import SensorContext
@@ -714,20 +714,20 @@ class RayCastSensor(Sensor[RayCastData]):
     # Position is always the physical world position. Alignment only
     # affects ray directions (applied to frame_mat below).
     pos_list: list[torch.Tensor] = []
-    mat_list: list[torch.Tensor] = []
+    quat_list: list[torch.Tensor] = []
     for frame_type, obj_id, _ in self._frame_infos:
       if frame_type == "body":
         pos_list.append(self._data.xpos[:, obj_id])
-        mat_list.append(self._data.xmat[:, obj_id].view(-1, 3, 3))
+        quat_list.append(self._data.xquat[:, obj_id])
       elif frame_type == "site":
         pos_list.append(self._data.site_xpos[:, obj_id])
-        mat_list.append(self._data.site_xmat[:, obj_id].view(-1, 3, 3))
+        quat_list.append(self._data.site_xquat[:, obj_id])
       else:  # geom
         pos_list.append(self._data.geom_xpos[:, obj_id])
-        mat_list.append(self._data.geom_xmat[:, obj_id].view(-1, 3, 3))
+        quat_list.append(self._data.geom_xquat[:, obj_id])
 
     frame_pos = torch.stack(pos_list, dim=1)  # [B, F, 3]
-    frame_mat = torch.stack(mat_list, dim=1)  # [B, F, 3, 3]
+    frame_mat = matrix_from_quat(torch.stack(quat_list, dim=1))  # [B, F, 3, 3]
 
     B, F = frame_pos.shape[:2]
     N = self._num_rays_per_frame
