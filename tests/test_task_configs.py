@@ -4,7 +4,7 @@ import pytest
 
 from mjlab.envs import ManagerBasedRlEnvCfg
 from mjlab.managers.observation_manager import ObservationGroupCfg
-from mjlab.tasks.registry import list_tasks, load_env_cfg
+from mjlab.tasks.registry import list_tasks, load_env_cfg, load_rl_cfg
 
 
 @pytest.fixture(scope="module")
@@ -23,6 +23,21 @@ def test_all_tasks_loadable(all_task_ids: list[str]) -> None:
       )
     except Exception as e:
       pytest.fail(f"Failed to load task '{task_id}': {e}")
+
+
+def test_all_tasks_have_distinct_experiment_names(all_task_ids: list[str]) -> None:
+  """Each task should log to its own experiment directory.
+
+  `play --checkpoint-file latest` and `train --agent.resume True` load the newest run
+  under `{log_root}/{experiment_name}/`, so a shared directory would hand one task a
+  checkpoint trained on another.
+  """
+  tasks_by_name: dict[str, list[str]] = {}
+  for task_id in all_task_ids:
+    name = load_rl_cfg(task_id).experiment_name
+    tasks_by_name.setdefault(name, []).append(task_id)
+  shared = {name: ids for name, ids in tasks_by_name.items() if len(ids) > 1}
+  assert not shared, f"Tasks share an experiment directory: {shared}"
 
 
 def test_all_tasks_have_play_config(all_task_ids: list[str]) -> None:
