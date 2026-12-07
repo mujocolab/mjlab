@@ -252,6 +252,41 @@ class MotionCommand(CommandTerm):
       self.joint_vel - self.robot_joint_vel, dim=-1
     )
 
+  def _compute_adaptive_sampling_probabilities(self) -> torch.Tensor:
+    if self.cfg.adaptive_uniform_mixing == "mixture":
+      smoothed = torch.nn.functional.pad(
+        self.bin_failed_count.unsqueeze(0).unsqueeze(0),
+        (0, self.cfg.adaptive_kernel_size - 1),  # Non-causal kernel
+        mode="replicate",
+      )
+      smoothed = torch.nn.functional.conv1d(smoothed, self.kernel.view(1, 1, -1)).view(
+        -1
+      )
+      total = smoothed.sum()
+      uniform = torch.full(
+        (self.bin_count,),
+        1.0 / float(self.bin_count),
+        dtype=self.bin_failed_count.dtype,
+        device=self.device,
+      )
+      safe_total = torch.where(total > 0, total, torch.ones_like(total))
+      failure_dist = torch.where(total > 0, smoothed / safe_total, uniform)
+      ratio = self.cfg.adaptive_uniform_ratio
+      return (1.0 - ratio) * failure_dist + ratio * uniform
+
+    sampling_probabilities = (
+      self.bin_failed_count + self.cfg.adaptive_uniform_ratio / float(self.bin_count)
+    )
+    sampling_probabilities = torch.nn.functional.pad(
+      sampling_probabilities.unsqueeze(0).unsqueeze(0),
+      (0, self.cfg.adaptive_kernel_size - 1),  # Non-causal kernel
+      mode="replicate",
+    )
+    sampling_probabilities = torch.nn.functional.conv1d(
+      sampling_probabilities, self.kernel.view(1, 1, -1)
+    ).view(-1)
+    return sampling_probabilities / sampling_probabilities.sum()
+
   def _adaptive_sampling(self, env_ids: torch.Tensor):
     episode_failed = self._env.termination_manager.terminated[env_ids]
     if torch.any(episode_failed):
@@ -264,19 +299,7 @@ class MotionCommand(CommandTerm):
       self._current_bin_failed[:] = torch.bincount(fail_bins, minlength=self.bin_count)
 
     # Sample.
-    sampling_probabilities = (
-      self.bin_failed_count + self.cfg.adaptive_uniform_ratio / float(self.bin_count)
-    )
-    sampling_probabilities = torch.nn.functional.pad(
-      sampling_probabilities.unsqueeze(0).unsqueeze(0),
-      (0, self.cfg.adaptive_kernel_size - 1),  # Non-causal kernel
-      mode="replicate",
-    )
-    sampling_probabilities = torch.nn.functional.conv1d(
-      sampling_probabilities, self.kernel.view(1, 1, -1)
-    ).view(-1)
-
-    sampling_probabilities = sampling_probabilities / sampling_probabilities.sum()
+    sampling_probabilities = self._compute_adaptive_sampling_probabilities()
 
     sampled_bins = torch.multinomial(
       sampling_probabilities, len(env_ids), replacement=True
@@ -610,8 +633,26 @@ class MotionCommandCfg(CommandTermCfg):
   adaptive_kernel_size: int = 1
   adaptive_lambda: float = 0.8
   adaptive_uniform_ratio: float = 0.1
+  adaptive_uniform_mixing: Literal["additive", "mixture"] = "additive"
+  """How ``adaptive_uniform_ratio`` is combined with failure counts.
+
+  ``"additive"`` adds ``adaptive_uniform_ratio / bin_count`` to raw EMA failure
+  counts before smoothing and normalization (legacy behavior). ``"mixture"``
+  normalizes smoothed failure counts first and forms the convex mixture
+  ``(1 - r) * p_fail + r / bin_count``, making ``adaptive_uniform_ratio`` a
+  scale-invariant uniform floor independent of ``num_envs`` and failure rate."""
   adaptive_alpha: float = 0.001
   sampling_mode: Literal["adaptive", "uniform", "start"] = "adaptive"
+
+  def __post_init__(self) -> None:
+    if self.adaptive_uniform_mixing == "mixture" and not (
+      0.0 <= self.adaptive_uniform_ratio <= 1.0
+    ):
+      raise ValueError(
+        "adaptive_uniform_ratio must be in [0, 1] when "
+        "adaptive_uniform_mixing='mixture', "
+        f"got {self.adaptive_uniform_ratio}."
+      )
 
   @dataclass
   class VizCfg:
