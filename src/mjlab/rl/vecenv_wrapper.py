@@ -89,7 +89,8 @@ class RslRlVecEnvWrapper(VecEnv):
     assert isinstance(term_or_trunc, torch.Tensor)
     dones = term_or_trunc.to(dtype=torch.long)
     if not self.cfg.is_finite_horizon:
-      extras["time_outs"] = truncated
+      # A true terminal transition must not bootstrap, even at the time limit.
+      extras["time_outs"] = truncated & ~terminated
     return (
       self._to_tensordict(obs_dict),
       rew,
