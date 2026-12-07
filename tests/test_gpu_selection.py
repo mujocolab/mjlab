@@ -3,6 +3,7 @@
 import os
 
 import pytest
+import torch
 
 from mjlab.utils.gpu import select_gpus
 
@@ -113,6 +114,16 @@ def test_select_gpus_cpu_mode_empty_cuda_visible_devices():
   selected, num = select_gpus([0])
   assert selected is None
   assert num == 0
+
+
+def test_select_gpus_cpu_mode_without_cuda_devices(monkeypatch):
+  """Falls back to CPU mode when CUDA_VISIBLE_DEVICES is unset and no GPU exists."""
+  monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
+  monkeypatch.setattr(torch.cuda, "device_count", lambda: 0)
+
+  # The default `--gpu-ids "[0]"` of `train` must not index into an empty list.
+  assert select_gpus([0]) == (None, 0)
+  assert select_gpus("all") == (None, 0)
 
 
 def test_select_gpus_mig_uuids():

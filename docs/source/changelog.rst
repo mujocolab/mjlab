@@ -168,6 +168,9 @@ Fixed
 - ``MaterialCfg.geom_names_expr`` now assigns the material to all matching unnamed
   geoms. Previously it looked up matched names via ``spec.geom(name)``, which always
   returned the first unnamed geom and left any remaining unnamed geoms unchanged.
+- ``train`` now falls back to the CPU with a warning when no CUDA GPU is found, e.g.
+  on macOS. Previously the default ``--gpu-ids "[0]"`` raised an ``IndexError``
+  unless ``--gpu-ids None`` was passed.
 
 Version 1.6.0 (August 8, 2026)
 ------------------------------
