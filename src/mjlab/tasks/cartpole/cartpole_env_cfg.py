@@ -272,7 +272,7 @@ def cartpole_swingup_env_cfg(
 # RL config.
 
 
-def cartpole_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
+def cartpole_ppo_runner_cfg(swing_up: bool = False) -> RslRlOnPolicyRunnerCfg:
   return RslRlOnPolicyRunnerCfg(
     actor=RslRlModelCfg(
       hidden_dims=(64, 64),
@@ -303,7 +303,7 @@ def cartpole_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
       desired_kl=0.01,
       max_grad_norm=1.0,
     ),
-    experiment_name="cartpole",
+    experiment_name="cartpole_swingup" if swing_up else "cartpole_balance",
     save_interval=50,
     num_steps_per_env=32,
     max_iterations=500,

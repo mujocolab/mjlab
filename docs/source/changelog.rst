@@ -168,6 +168,14 @@ Fixed
 - ``MaterialCfg.geom_names_expr`` now assigns the material to all matching unnamed
   geoms. Previously it looked up matched names via ``spec.geom(name)``, which always
   returned the first unnamed geom and left any remaining unnamed geoms unchanged.
+- The flat and rough velocity tasks, the two G1 tracking tasks, and the cartpole
+  balance and swingup tasks now use separate experiment directories:
+  ``g1_velocity_flat``, ``g1_velocity_rough``, ``go1_velocity_flat``,
+  ``go1_velocity_rough``, ``g1_tracking_no_state_estimation``, ``cartpole_balance``
+  and ``cartpole_swingup``. Previously ``play --checkpoint-file latest`` and
+  ``train --agent.resume True`` could load a checkpoint of the other variant, e.g.
+  ``play Mjlab-Velocity-Flat-Unitree-G1 --checkpoint-file latest`` failed with a
+  state dict size mismatch after training on rough terrain.
 
 Version 1.6.0 (August 8, 2026)
 ------------------------------
