@@ -16,5 +16,5 @@ register_mjlab_task(
   task_id="Mjlab-Cartpole-Swingup",
   env_cfg=cartpole_swingup_env_cfg(),
   play_env_cfg=cartpole_swingup_env_cfg(play=True),
-  rl_cfg=cartpole_ppo_runner_cfg(),
+  rl_cfg=cartpole_ppo_runner_cfg(swing_up=True),
 )
