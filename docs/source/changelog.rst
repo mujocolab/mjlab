@@ -40,6 +40,8 @@ Changed
   instead of ``mujoco``. To upgrade an existing environment, run
   ``uv sync --reinstall-package mujoco-core``: removing ``mujoco`` deletes files that
   ``mujoco-core`` shares with it.
+- ``EntityData`` position accessors read positions directly, avoiding unused
+  quaternion calculations and full-pose allocations.
 - ``requires_model_fields`` no longer takes ``recompute``: the event manager infers
   which derived constants to recompute from the listed fields, using MuJoCo Warp's
   ``set_const`` groups. ``RecomputeLevel`` is removed, and
