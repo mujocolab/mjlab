@@ -74,6 +74,9 @@ Changed
 Fixed
 ^^^^^
 
+- ``Simulation`` no longer raises ``nconmax overflow`` when an entity penetrates the
+  scene at its spec pose. ``play Mjlab-Velocity-Rough-Unitree-G1`` failed this way on
+  some random terrains. Contribution by @VihaanAgarwal.
 - ``project_points()`` now keeps the leading dimension for a batch of one and
   returns unbatched projections without an extra dimension.
 - YAM RGB and depth cube-lifting tasks now use separate experiment directories,

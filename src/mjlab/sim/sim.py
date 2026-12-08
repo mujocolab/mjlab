@@ -153,6 +153,20 @@ class MujocoCfg:
       model.opt.enableflags |= _ENABLE_FLAG_MAP[flag]
 
 
+def _make_template_data(model: mujoco.MjModel) -> mujoco.MjData:
+  """Run forward kinematics on the template pose, without contacts.
+
+  The template pose is not an environment state. Entities sit at their spec poses and
+  can penetrate the terrain, and those contacts would count against nconmax and njmax.
+  """
+  data = mujoco.MjData(model)
+  disableflags = model.opt.disableflags
+  model.opt.disableflags |= mujoco.mjtDisableBit.mjDSBL_CONTACT
+  mujoco.mj_forward(model, data)
+  model.opt.disableflags = disableflags
+  return data
+
+
 @dataclass(kw_only=True)
 class SimulationCfg:
   nconmax: int | None = None
@@ -274,8 +288,7 @@ class Simulation:
   def _init_with_model(self, model: mujoco.MjModel) -> None:
     """Standard path: build warp model from compiled MjModel."""
     self._mj_model = model
-    self._mj_data = mujoco.MjData(model)
-    mujoco.mj_forward(self._mj_model, self._mj_data)
+    self._mj_data = _make_template_data(model)
 
     with wp.ScopedDevice(self.wp_device):
       self._wp_model = mjwarp.put_model(self._mj_model)
@@ -303,8 +316,7 @@ class Simulation:
         configure_model=self.cfg.mujoco.apply,
       )
       self._mj_model = result.mj_model
-      self._mj_data = mujoco.MjData(self._mj_model)
-      mujoco.mj_forward(self._mj_model, self._mj_data)
+      self._mj_data = _make_template_data(self._mj_model)
 
       self._wp_model = result.wp_model
       self.cfg.apply_wp_opt(self._wp_model.opt)
