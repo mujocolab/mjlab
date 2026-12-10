@@ -71,7 +71,8 @@ class GridPatternCfg:
   ``distances`` and ``max_distance`` count from the raised origins, while
   ``height_scan`` still measures from the frame. The rays then also cross bodies
   above the frame that ``exclude_parent_body`` does not skip, so limit
-  ``include_geom_groups`` to the terrain.
+  ``include_geom_groups`` to the terrain. Use ``ray_alignment="yaw"`` for height
+  maps: with ``"base"`` the raised origins tilt with the frame.
   """
 
   direction: tuple[float, float, float] = (0.0, 0.0, -1.0)
@@ -415,11 +416,13 @@ class RayCastSensorCfg(SensorCfg):
   """Ray pattern configuration. Defaults to GridPatternCfg."""
 
   ray_alignment: RayAlignment = "base"
-  """How rays are oriented relative to the frame. Controls direction only;
-  the ray origin is always the physical frame position (``site_xpos`` /
-  ``geom_xpos`` / ``body_xpos``).
+  """How rays are oriented relative to the frame. The rotation applies to the
+  ray directions and to the pattern's local origin offsets (such as
+  ``GridPatternCfg.offset``); the frame itself is always at its physical
+  position (``site_xpos`` / ``geom_xpos`` / ``body_xpos``).
 
-  - "base": Full rotation (default). Rays rotate with the body.
+  - "base": Full rotation (default). Rays rotate with the body, and a raised
+    grid origin swings with pitch and roll like a lever arm.
   - "yaw": Yaw only, ignores pitch/roll (good for height maps).
   - "world": Fixed in world frame, rays always point the same direction.
   """

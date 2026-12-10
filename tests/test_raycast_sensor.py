@@ -364,9 +364,9 @@ def test_raycast_grid_pattern_offset_z_sees_terrain_above_frame(device):
   env = _FakeEnv(scene)
 
   # The step top is 0.2 above the frame. Rays from the frame origin start inside
-  # the step and cannot see its top.
+  # the step, miss its top and report the floor level, 0.3 below the frame.
   low = height_scan(env, "low")  # ty: ignore[invalid-argument-type]
-  assert not torch.allclose(low, torch.full_like(low, -0.2), atol=0.05)
+  assert torch.allclose(low, torch.full_like(low, 0.3), atol=1e-3)
 
   high = height_scan(env, "high")  # ty: ignore[invalid-argument-type]
   assert torch.allclose(high, torch.full_like(high, -0.2), atol=1e-3)

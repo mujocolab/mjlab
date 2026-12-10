@@ -156,6 +156,8 @@ offset a ``z`` to start the rays above the frame:
 where the terrain is higher than the frame. ``distances`` and
 ``max_distance`` count from the raised origins. The rays then also cross
 bodies above the frame, so limit ``include_geom_groups`` to the terrain.
+Use ``ray_alignment="yaw"`` for height maps: with ``"base"`` the raised
+origins swing with the body's pitch and roll.
 
 
 Ray alignment
