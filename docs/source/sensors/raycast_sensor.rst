@@ -143,6 +143,20 @@ The frame can be a body, site, or geom on any entity.
 ``exclude_parent_body`` (default ``True``) prevents rays from hitting
 the body to which the sensor is attached.
 
+Grid rays start at the frame origin, so a downward scan attached to a
+robot base cannot see terrain higher than the base, such as stairs or a
+steep slope ahead: those rays start inside the terrain. Give the grid
+offset a ``z`` to start the rays above the frame:
+
+.. code-block:: python
+
+    GridPatternCfg(size=(1.6, 1.0), resolution=0.1, offset=(0.0, 0.0, 1.0))
+
+``height_scan`` still reports the frame height above each hit, negative
+where the terrain is higher than the frame. ``distances`` and
+``max_distance`` count from the raised origins. The rays then also cross
+bodies above the frame, so limit ``include_geom_groups`` to the terrain.
+
 
 Ray alignment
 -------------

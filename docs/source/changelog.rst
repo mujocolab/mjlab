@@ -11,6 +11,10 @@ Added
 - Added ``play --checkpoint-file latest`` to load the last checkpoint of the newest
   local run. Contribution by @Kaweees.
 - Added ``GridPatternCfg.offset`` to shift the ray grid in frame-local XY.
+- ``GridPatternCfg.offset`` accepts an ``(x, y, z)`` tuple. A positive ``z`` starts
+  the rays above the frame, so a height scan sees terrain higher than the frame,
+  such as stairs or slopes ahead of the base, instead of starting inside it.
+  Contribution by @Michael-Jetson.
 - ``GridPatternCfg.resolution`` accepts a per-axis ``(x, y)`` tuple.
 - Added a ``cu126`` extra (``uv sync --extra cu126``) that installs torch built for
   CUDA 12.6, for machines whose NVIDIA driver is older than 580. It does not include

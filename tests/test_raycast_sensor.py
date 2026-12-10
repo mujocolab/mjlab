@@ -323,6 +323,59 @@ def test_raycast_grid_pattern_offset(robot_with_floor_xml, device):
   assert torch.allclose(centroid, expected, atol=1e-3)
 
 
+def test_raycast_grid_pattern_offset_z_sees_terrain_above_frame(device):
+  """A raised grid sees a step taller than the frame; heights stay frame-relative."""
+  step_xml = """
+    <mujoco>
+      <worldbody>
+        <geom name="floor" type="plane" size="10 10 0.1"/>
+        <geom name="step" type="box" size="0.3 0.3 0.25" pos="0 1 0.25"/>
+        <body name="base" pos="0 0 0.3">
+          <freejoint name="free_joint"/>
+          <geom name="base_geom" type="sphere" size="0.05" mass="1.0"/>
+        </body>
+      </worldbody>
+    </mujoco>
+  """
+
+  def scan(name, offset):
+    return RayCastSensorCfg(
+      name=name,
+      frame=ObjRef(type="body", name="base", entity="robot"),
+      pattern=GridPatternCfg(size=(0.2, 0.2), resolution=0.1, offset=offset),
+      ray_alignment="yaw",
+      max_distance=5.0,
+    )
+
+  sensors = (scan("low", (1.0, 0.0)), scan("high", (1.0, 0.0, 1.0)))
+  scene, sim = make_scene_and_sim(device, step_xml, sensors=sensors)
+
+  # Yaw 90 degrees so the grid lies over the step, and pitch 0.3 rad, which yaw
+  # alignment must also ignore for the raised origins.
+  quat = quat_from_euler_xyz(
+    torch.zeros(1, device=device),
+    torch.full((1,), 0.3, device=device),
+    torch.full((1,), math.pi / 2, device=device),
+  )
+  pose = torch.cat([torch.tensor([[0.0, 0.0, 0.3]], device=device), quat], dim=1)
+  scene["robot"].write_root_link_pose_to_sim(pose)
+  sim.forward()
+  sim.sense()
+  env = _FakeEnv(scene)
+
+  # The step top is 0.2 above the frame. Rays from the frame origin start inside
+  # the step and cannot see its top.
+  low = height_scan(env, "low")  # ty: ignore[invalid-argument-type]
+  assert not torch.allclose(low, torch.full_like(low, -0.2), atol=0.05)
+
+  high = height_scan(env, "high")  # ty: ignore[invalid-argument-type]
+  assert torch.allclose(high, torch.full_like(high, -0.2), atol=1e-3)
+  data = scene["high"].data
+  assert torch.allclose(data.distances, torch.full_like(data.distances, 0.8), atol=1e-3)
+  centroid = data.hit_pos_w[0, :, :2].mean(dim=0)
+  assert torch.allclose(centroid, torch.tensor([0.0, 1.0], device=device), atol=1e-3)
+
+
 def test_raycast_different_direction(device):
   """Verify rays work with non-default direction."""
   wall_xml = """
