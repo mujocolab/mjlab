@@ -62,8 +62,18 @@ class GridPatternCfg:
   resolution: float | tuple[float, float] = 0.1
   """Spacing between rays in meters, either shared or per axis as ``(x, y)``."""
 
-  offset: tuple[float, float] = (0.0, 0.0)
-  """Grid center offset in frame-local XY (meters), rotated by ``ray_alignment``."""
+  offset: tuple[float, float] | tuple[float, float, float] = (0.0, 0.0)
+  """Grid center offset in frame-local ``(x, y)`` or ``(x, y, z)`` (meters),
+  rotated by ``ray_alignment``.
+
+  A positive ``z`` starts the rays above the frame, so a downward scan sees
+  terrain higher than the frame origin instead of starting inside it.
+  ``distances`` and ``max_distance`` count from the raised origins, while
+  ``height_scan`` still measures from the frame. The rays then also cross bodies
+  above the frame that ``exclude_parent_body`` does not skip, so limit
+  ``include_geom_groups`` to the terrain. Use ``ray_alignment="yaw"`` for height
+  maps: with ``"base"`` the raised origins tilt with the frame.
+  """
 
   direction: tuple[float, float, float] = (0.0, 0.0, -1.0)
   """Ray direction in frame-local coordinates."""
@@ -82,7 +92,8 @@ class GridPatternCfg:
     """
     del mj_model  # Unused for grid pattern
     size_x, size_y = self.size
-    center_x, center_y = self.offset
+    center_x, center_y = self.offset[:2]
+    center_z = self.offset[2] if len(self.offset) == 3 else 0.0
     res = self.resolution
     if isinstance(res, (int, float)):
       res = (res, res)
@@ -100,6 +111,7 @@ class GridPatternCfg:
     local_offsets = torch.zeros((num_rays, 3), device=device, dtype=torch.float32)
     local_offsets[:, 0] = grid_x.flatten() + center_x
     local_offsets[:, 1] = grid_y.flatten() + center_y
+    local_offsets[:, 2] = center_z
 
     # All rays share the same direction for grid pattern.
     direction = torch.tensor(self.direction, device=device, dtype=torch.float32)
@@ -404,11 +416,13 @@ class RayCastSensorCfg(SensorCfg):
   """Ray pattern configuration. Defaults to GridPatternCfg."""
 
   ray_alignment: RayAlignment = "base"
-  """How rays are oriented relative to the frame. Controls direction only;
-  the ray origin is always the physical frame position (``site_xpos`` /
-  ``geom_xpos`` / ``body_xpos``).
+  """How rays are oriented relative to the frame. The rotation applies to the
+  ray directions and to the pattern's local origin offsets (such as
+  ``GridPatternCfg.offset``); the frame itself is always at its physical
+  position (``site_xpos`` / ``geom_xpos`` / ``body_xpos``).
 
-  - "base": Full rotation (default). Rays rotate with the body.
+  - "base": Full rotation (default). Rays rotate with the body, and a raised
+    grid origin swings with pitch and roll like a lever arm.
   - "yaw": Yaw only, ignores pitch/roll (good for height maps).
   - "world": Fixed in world frame, rays always point the same direction.
   """
