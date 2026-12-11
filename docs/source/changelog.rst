@@ -8,6 +8,11 @@ Upcoming version (not yet released)
 Added
 ^^^^^
 
+- Added ``SimulationCfg.render_backend`` to select MuJoCo Warp's OptiX ray-casting
+  backend (``"optix"``) for cameras and raycast sensors, and an ``optix`` extra
+  (``uv sync --extra optix``, Python 3.12) that installs ``warp-optix``. OptiX launches
+  cannot be captured in CUDA graphs, so the sense step runs uncaptured. If OptiX is
+  unavailable, MuJoCo Warp warns and falls back to ``"warp"``.
 - Added ``play --checkpoint-file latest`` to load the last checkpoint of the newest
   local run. Contribution by @Kaweees.
 - Added ``GridPatternCfg.offset`` to shift the ray grid in frame-local XY.
@@ -34,6 +39,14 @@ Added
 Changed
 ^^^^^^^
 
+- Upgraded MuJoCo and MuJoCo Warp to 4.1.0. MuJoCo Warp 4.1 keeps body, inertia, geom
+  and site orientations as quaternions only, so ``sim.data`` no longer has ``xmat``,
+  ``ximat``, ``geom_xmat`` or ``site_xmat``. Read ``xquat``, ``xiquat``,
+  ``geom_xquat`` and ``site_xquat`` instead. Geom and site quaternions in
+  ``EntityData`` now come from these fields directly, so their sign can differ from
+  before.
+- Removed ``solmix`` from ``GeomCfg`` and ``CollisionCfg``. MuJoCo 4.1 removed the
+  per-geom ``solmix`` attribute.
 - ``demo`` downloads its checkpoint and motion from a GitHub release instead of
   Google Cloud Storage.
 - Upgraded MuJoCo and MuJoCo Warp to 4.0.1. mjlab now depends on ``mujoco-core``

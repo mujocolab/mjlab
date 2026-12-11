@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import mujoco
 import mujoco_warp as mjwarp
@@ -52,8 +52,10 @@ class SensorContext:
     camera_sensors: list[CameraSensor],
     raycast_sensors: Sequence[RayCastSensor],
     device: str,
+    backend: Literal["warp", "optix"] = "warp",
   ):
     self._model = model
+    self._backend = backend
     self._data = data
     self.wp_device = wp.get_device(device)
 
@@ -330,6 +332,7 @@ class SensorContext:
         render_seg=render_seg,
         render_skybox=True,
         background_color=(0.0, 0.0, 0.0, 1.0),
+        backend=self._backend,
       )
 
     # Cache address arrays from the render context. An adr value of -1 means that data

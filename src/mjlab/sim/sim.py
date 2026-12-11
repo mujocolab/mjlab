@@ -182,6 +182,13 @@ class SimulationCfg:
   worlds converge. Requires CUDA 12.4 or newer.
 
   If None, use the MuJoCo Warp default."""
+  render_backend: Literal["warp", "optix"] = "warp"
+  """Ray-casting backend for cameras and raycast sensors.
+
+  ``"optix"`` uses OptiX hardware ray tracing and needs the ``warp-optix`` package
+  (``mujoco-warp[optix]``, Python 3.12) and an OptiX-capable GPU. If it is unavailable
+  MuJoCo Warp warns and falls back to ``"warp"``. OptiX launches cannot be captured in
+  CUDA graphs, so the sense step runs without one."""
   ls_parallel: bool | None = None
   """Deprecated and ignored. Parallel linesearch was removed in MuJoCo Warp 3.10."""
   mujoco: MujocoCfg = field(default_factory=MujocoCfg)
@@ -388,7 +395,11 @@ class Simulation:
         with wp.ScopedCapture() as capture:
           mjwarp.reset_data(self.wp_model, self.wp_data, reset=self._reset_mask_wp)
         self.reset_graph = capture.graph
-        if self._sensor_context is not None:
+        # OptiX launches cannot be captured in a CUDA graph.
+        if (
+          self._sensor_context is not None
+          and self._sensor_context.render_context.backend != "optix"
+        ):
           with wp.ScopedCapture() as capture:
             self._sense_kernel()
           self.sense_graph = capture.graph

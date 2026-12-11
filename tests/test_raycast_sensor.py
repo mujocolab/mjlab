@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import warnings
 
 import pytest
 import torch
@@ -57,6 +58,32 @@ def test_basic_raycast_hit_detection(robot_with_floor_xml, device):
 
   # Distance should be approximately 2m (body at z=2, floor at z=0).
   assert torch.allclose(data.distances, torch.full_like(data.distances, 2.0), atol=0.1)
+
+
+def test_optix_backend_matches_warp(robot_with_floor_xml, device):
+  """render_backend="optix" gives the same hits, or falls back to warp with a warning."""
+  raycast_cfg = RayCastSensorCfg(
+    name="terrain_scan",
+    frame=ObjRef(type="body", name="base", entity="robot"),
+    pattern=GridPatternCfg(
+      size=(0.5, 0.5), resolution=0.25, direction=(0.0, 0.0, -1.0)
+    ),
+    max_distance=10.0,
+  )
+  sim_cfg = SimulationCfg(njmax=20, render_backend="optix")
+  with warnings.catch_warnings():
+    warnings.simplefilter("ignore", UserWarning)  # Fallback warning without OptiX.
+    scene, sim = make_scene_and_sim(
+      device, robot_with_floor_xml, sensors=(raycast_cfg,), sim_cfg=sim_cfg
+    )
+  assert scene.sensor_context is not None
+  rc = scene.sensor_context.render_context
+  if rc.backend == "optix":
+    assert sim.sense_graph is None
+  sim.step()
+  sim.sense()
+  distances = scene["terrain_scan"].data.distances
+  assert torch.allclose(distances, torch.full_like(distances, 2.0), atol=0.1)
 
 
 def test_raycast_normals_point_up(robot_with_floor_xml, device):
