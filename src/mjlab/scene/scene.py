@@ -3,7 +3,7 @@ from __future__ import annotations
 import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 import mujoco
 import mujoco_warp as mjwarp
@@ -176,6 +176,7 @@ class Scene:
     mj_model: mujoco.MjModel,
     model: mjwarp.Model,
     data: mjwarp.Data,
+    render_backend: Literal["warp", "optix"] = "warp",
   ):
     self._default_env_origins = torch.zeros(
       (self._cfg.num_envs, 3), device=self._device, dtype=torch.float32
@@ -197,6 +198,7 @@ class Scene:
         camera_sensors=camera_sensors,
         raycast_sensors=raycast_sensors,
         device=self._device,
+        backend=render_backend,
       )
 
   def reset(self, env_ids: torch.Tensor | slice | None = None) -> None:

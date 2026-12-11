@@ -92,6 +92,7 @@ docs = [
 [project.optional-dependencies]
 cu130 = ["torch>=2.14.0"]
 cu126 = ["torch>=2.14.0"]
+optix = ["mujoco-warp[optix]~=4.1.0"]
 cpu = ["torch>=2.14.0"]
 
 [tool.uv]

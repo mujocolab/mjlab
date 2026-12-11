@@ -8,6 +8,11 @@ Upcoming version (not yet released)
 Added
 ^^^^^
 
+- Added ``SimulationCfg.render_backend`` to select MuJoCo Warp's OptiX ray-casting
+  backend (``"optix"``) for cameras and raycast sensors, and an ``optix`` extra
+  (``uv sync --extra optix``, Python 3.12) that installs ``warp-optix``. OptiX launches
+  cannot be captured in CUDA graphs, so the sense step runs uncaptured. If OptiX is
+  unavailable, MuJoCo Warp warns and falls back to ``"warp"``.
 - Added ``play --checkpoint-file latest`` to load the last checkpoint of the newest
   local run. Contribution by @Kaweees.
 - Added ``GridPatternCfg.offset`` to shift the ray grid in frame-local XY.

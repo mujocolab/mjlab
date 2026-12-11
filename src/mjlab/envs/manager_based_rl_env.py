@@ -208,6 +208,7 @@ class ManagerBasedRlEnv:
       mj_model=self.sim.mj_model,
       model=self.sim.model,
       data=self.sim.data,
+      render_backend=self.cfg.sim.render_backend,
     )
     self.sim.add_data_listener(self.scene.invalidate_sensor_caches)
 
