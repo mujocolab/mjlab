@@ -12,7 +12,6 @@ from mjlab.envs import ManagerBasedRlEnv, ManagerBasedRlEnvCfg, mdp
 from mjlab.managers import EventTermCfg, SceneEntityCfg
 from mjlab.scene import SceneCfg
 from mjlab.terrains import TerrainEntityCfg
-from mjlab.utils.lab_api.math import matrix_from_quat
 from mjlab.viewer.viser.scene import MjlabViserScene, _PerWorldMeshGroup
 
 
@@ -110,9 +109,7 @@ def _render(env: ManagerBasedRlEnv, scene: MjlabViserScene) -> int:
   """Draw a frame and return how many meshes it baked."""
   server = cast(_Server, scene.server)
   baked = server.scene.baked
-  xpos = env.sim.data.xpos.cpu().numpy()
-  xmat = matrix_from_quat(env.sim.data.xquat.cpu()).numpy()
-  scene.update_from_arrays(xpos, xmat, env_idx=0)
+  scene.update(env.sim.data, env_idx=0)
   return server.scene.baked - baked
 
 
