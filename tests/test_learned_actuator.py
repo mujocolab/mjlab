@@ -476,3 +476,64 @@ def test_learned_mlp_multi_joint_reshaping(device, identity_network_file):
   # Network input for joint 2: [3.0, 4.0] → sum = 7.0
   ctrl = sim.data.ctrl[0]
   assert torch.allclose(ctrl, torch.tensor([3.0, 7.0], device=device), atol=1e-4)
+
+
+def test_learned_mlp_command_delay_applied(device, identity_network_file):
+  """Verify command delay buffer is applied to position targets in compute()."""
+  entity = create_entity_with_actuator(
+    LearnedMlpActuatorCfg(
+      target_names_expr=("joint.*",),
+      network_file=identity_network_file,
+      pos_scale=1.0,
+      vel_scale=0.0,
+      torque_scale=1.0,
+      input_order="pos_vel",
+      history_length=1,
+      delay_min_lag=1,
+      delay_max_lag=1,
+      saturation_effort=100.0,
+      velocity_limit=30.0,
+      effort_limit=100.0,
+    )
+  )
+
+  entity, sim = initialize_entity(entity, device)
+
+  joint_pos = torch.tensor([[0.0]], device=device)
+  joint_vel = torch.tensor([[0.0]], device=device)
+  entity.write_joint_state_to_sim(joint_pos, joint_vel)
+
+  entity.set_joint_position_target(torch.tensor([[2.0]], device=device))
+  entity.set_joint_velocity_target(joint_vel)
+  entity.set_joint_effort_target(torch.zeros(1, 1, device=device))
+  entity.write_data_to_sim()
+
+  entity.set_joint_position_target(torch.tensor([[5.0]], device=device))
+  entity.write_data_to_sim()
+
+  ctrl = sim.data.ctrl[0]
+  assert torch.allclose(ctrl, torch.tensor([2.0], device=device), atol=1e-4)
+
+
+def test_learned_mlp_invalid_cfg_raises():
+  """Verify invalid input_order and history_length fail fast during config init."""
+  with pytest.raises(ValueError, match="Invalid input order"):
+    LearnedMlpActuatorCfg(
+      target_names_expr=("joint.*",),
+      network_file="dummy.pt",
+      pos_scale=1.0,
+      vel_scale=1.0,
+      torque_scale=1.0,
+      input_order="invalid_order",  # type: ignore[arg-type]
+    )
+
+  with pytest.raises(AssertionError, match="history_length"):
+    LearnedMlpActuatorCfg(
+      target_names_expr=("joint.*",),
+      network_file="dummy.pt",
+      pos_scale=1.0,
+      vel_scale=1.0,
+      torque_scale=1.0,
+      history_length=0,
+  )
+  
