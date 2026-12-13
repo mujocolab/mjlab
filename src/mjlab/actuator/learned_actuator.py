@@ -60,7 +60,14 @@ class LearnedMlpActuatorCfg(DcMotorActuatorCfg):
   # Learned actuators don't use stiffness/damping from PD controller.
   stiffness: float = 0.0
   damping: float = 0.0
-
+  def __post_init__(self) -> None:
+    super().__post_init__()
+    assert self.history_length >= 1, "history_length must be at least 1."
+    if self.input_order not in ("pos_vel", "vel_pos"):
+      raise ValueError(
+        f"Invalid input order: {self.input_order}. Must be 'pos_vel' or 'vel_pos'."
+      )
+      
   def build(
     self, entity: Entity, target_ids: list[int], target_names: list[str]
   ) -> LearnedMlpActuator:
@@ -147,6 +154,7 @@ class LearnedMlpActuator(DcMotorActuator[LearnedMlpActuatorCfg]):
 
     Args:
       cmd: High-level actuator command containing targets and current state.
+ 
 
     Returns:
       Computed torque tensor of shape (num_envs, num_joints).
@@ -155,6 +163,7 @@ class LearnedMlpActuator(DcMotorActuator[LearnedMlpActuatorCfg]):
     assert self._pos_error_history is not None
     assert self._vel_history is not None
     assert self._joint_vel_clipped is not None
+    cmd = self.apply_delay(cmd)
 
     # Update history buffers with current state.
     pos_error = cmd.position_target - cmd.pos
