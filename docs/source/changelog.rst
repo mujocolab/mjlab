@@ -168,6 +168,10 @@ Fixed
 - ``MaterialCfg.geom_names_expr`` now assigns the material to all matching unnamed
   geoms. Previously it looked up matched names via ``spec.geom(name)``, which always
   returned the first unnamed geom and left any remaining unnamed geoms unchanged.
+- ``VariantEntityCfg`` worlds assigned to a variant other than the first now collide
+  with their meshes' convex hull polygons. MuJoCo built them only for the first
+  variant's meshes, so face contacts in the other worlds collapsed to a point: a box
+  on a table got fewer contacts and sank deeper :issue:`1399`.
 
 Version 1.6.0 (August 8, 2026)
 ------------------------------
