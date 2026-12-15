@@ -857,8 +857,7 @@ class Entity:
     """Zero actuator targets and reset actuator internal state.
 
     Called by the scene when environments are reset at episode boundaries,
-    and by commands that teleport the robot to a new pose mid-episode. Call it
-    before writing the new joint state, since that write seeds the position targets.
+    and by commands that teleport the robot to a new pose mid-episode.
     """
     self._data.clear_state(env_ids)
 
