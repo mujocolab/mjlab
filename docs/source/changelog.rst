@@ -10,6 +10,10 @@ Added
 
 - Added ``play --checkpoint-file latest`` to load the last checkpoint of the newest
   local run. Contribution by @Kaweees.
+- ``play --checkpoint-file`` accepts checkpoints on the Hugging Face Hub, written
+  ``hf://<owner>/<repo>[@<revision>]/<path>``. Added ``train --checkpoint-file`` to
+  resume from a local or Hub checkpoint with ``--agent.resume True``. Hub support
+  needs the new ``hub`` extra (``pip install 'mjlab[hub]'``).
 - Added ``GridPatternCfg.offset`` to shift the ray grid in frame-local XY.
 - ``GridPatternCfg.resolution`` accepts a per-axis ``(x, y)`` tuple.
 - Added a ``cu126`` extra (``uv sync --extra cu126``) that installs torch built for

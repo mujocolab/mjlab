@@ -1,8 +1,15 @@
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict
+from urllib.parse import unquote
 
 import yaml
+
+HF_PATH_PREFIX = "hf://"
+
+# Download caches under the experiment log dir, skipped when searching for runs.
+_DOWNLOAD_DIRS = ("wandb_checkpoints", "hf_checkpoints")
 
 
 def dump_yaml(filename: Path, data: Dict, sort_keys: bool = False) -> None:
@@ -36,11 +43,11 @@ def get_checkpoint_path(
   """
   if not log_path.exists():
     raise ValueError(f"Log path does not exist: {log_path}")
-  # Exclude wandb_checkpoints directory which is used for caching downloaded checkpoints.
+  # Exclude the directories used for caching downloaded checkpoints.
   runs = [
     log_path / run.name
     for run in log_path.iterdir()
-    if run.is_dir() and run.name != "wandb_checkpoints" and re.match(run_dir, run.name)
+    if run.is_dir() and run.name not in _DOWNLOAD_DIRS and re.match(run_dir, run.name)
   ]
   if len(runs) == 0:
     raise ValueError(f"No run directories found in {log_path} matching '{run_dir}'")
@@ -102,3 +109,64 @@ def get_wandb_checkpoint_path(
     wandb_file.download(str(download_dir), replace=True)
 
   return checkpoint_path, was_cached
+
+
+@dataclass(frozen=True)
+class HfPath:
+  """A file in a Hugging Face Hub repo: ``hf://<owner>/<repo>[@<revision>]/<path>``."""
+
+  repo_id: str
+  path: str
+  revision: str | None = None
+
+
+def parse_hf_path(spec: str) -> HfPath | None:
+  """Parse an ``hf://`` checkpoint spec, or return None for any other string."""
+  if not spec.startswith(HF_PATH_PREFIX):
+    return None
+  parts = spec[len(HF_PATH_PREFIX) :].split("/", 2)
+  if len(parts) < 3 or not all(parts) or not parts[2].strip("/"):
+    raise ValueError(
+      f"Invalid Hub checkpoint {spec!r}: expected "
+      "hf://<owner>/<repo>[@<revision>]/<path>, "
+      "e.g. hf://my-org/my-policy/model_1000.pt"
+    )
+  repo, _, revision = parts[1].partition("@")
+  return HfPath(
+    repo_id=f"{parts[0]}/{repo}",
+    path=parts[2].strip("/"),
+    # A revision containing "/" is URL-encoded, e.g. refs%2Fpr%2F1.
+    revision=unquote(revision) or None,
+  )
+
+
+def get_hf_checkpoint_path(log_path: Path, spec: str) -> Path:
+  """Download a checkpoint from the Hugging Face Hub, reusing a previous download.
+
+  ``spec`` is ``hf://<owner>/<repo>[@<revision>]/<path>``, with a revision that
+  contains "/" URL-encoded (``@refs%2Fpr%2F1``). The file is stored under
+  ``<log_path>/hf_checkpoints/<owner>/<repo>/<revision>/<path>``, so checkpoints from
+  the same repo and revision sit together. Private repos use the token from
+  ``hf auth login`` or the ``HF_TOKEN`` environment variable.
+  """
+  hf_path = parse_hf_path(spec)
+  if hf_path is None:
+    raise ValueError(f"Not a Hub checkpoint: {spec!r}")
+  try:
+    from huggingface_hub import hf_hub_download
+  except ImportError as e:
+    raise ImportError(
+      "Loading checkpoints from the Hugging Face Hub requires huggingface_hub. "
+      "Install it with: pip install 'mjlab[hub]'"
+    ) from e
+
+  revision_dir = (hf_path.revision or "main").replace("/", "--")
+  local_dir = log_path / "hf_checkpoints" / hf_path.repo_id / revision_dir
+  return Path(
+    hf_hub_download(
+      hf_path.repo_id,
+      hf_path.path,
+      revision=hf_path.revision,
+      local_dir=local_dir,
+    )
+  )

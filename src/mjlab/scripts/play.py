@@ -16,7 +16,12 @@ from mjlab.rl import MjlabOnPolicyRunner, RslRlVecEnvWrapper
 from mjlab.scripts._cli import maybe_print_top_level_help
 from mjlab.tasks.registry import list_tasks, load_env_cfg, load_rl_cfg, load_runner_cls
 from mjlab.tasks.tracking.mdp import MotionCommandCfg
-from mjlab.utils.os import get_checkpoint_path, get_wandb_checkpoint_path
+from mjlab.utils.os import (
+  HF_PATH_PREFIX,
+  get_checkpoint_path,
+  get_hf_checkpoint_path,
+  get_wandb_checkpoint_path,
+)
 from mjlab.utils.torch import configure_torch_backends
 from mjlab.utils.wrappers import VideoRecorder
 from mjlab.viewer import NativeMujocoViewer, ViserPlayViewer
@@ -38,7 +43,8 @@ class PlayConfig:
   wandb_checkpoint_name: str | None = None
   """Optional checkpoint name within the W&B run to load (e.g. 'model_4000.pt')."""
   checkpoint_file: str | None = None
-  """Local checkpoint path, or 'latest' for the newest local run's last checkpoint."""
+  """Local checkpoint path, 'latest' for the newest local run's last checkpoint, or a
+  file on the Hugging Face Hub as hf://<owner>/<repo>[@<revision>]/<path>."""
   motion_file: str | None = None
   num_envs: int | None = None
   device: str | None = None
@@ -139,6 +145,8 @@ def run_play(task_id: str, cfg: PlayConfig):
         resume_path = get_checkpoint_path(
           log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint
         )
+      elif cfg.checkpoint_file.startswith(HF_PATH_PREFIX):
+        resume_path = get_hf_checkpoint_path(log_root_path, cfg.checkpoint_file)
       else:
         resume_path = Path(cfg.checkpoint_file)
       if not resume_path.exists():

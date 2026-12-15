@@ -16,7 +16,13 @@ from mjlab.scripts._cli import maybe_print_top_level_help
 from mjlab.tasks.registry import list_tasks, load_env_cfg, load_rl_cfg, load_runner_cls
 from mjlab.tasks.tracking.mdp import MotionCommandCfg
 from mjlab.utils.gpu import select_gpus
-from mjlab.utils.os import dump_yaml, get_checkpoint_path, get_wandb_checkpoint_path
+from mjlab.utils.os import (
+  HF_PATH_PREFIX,
+  dump_yaml,
+  get_checkpoint_path,
+  get_hf_checkpoint_path,
+  get_wandb_checkpoint_path,
+)
 from mjlab.utils.torch import configure_torch_backends
 from mjlab.utils.wandb import add_wandb_tags
 from mjlab.utils.wrappers import VideoRecorder
@@ -37,6 +43,9 @@ class TrainConfig:
   wandb_run_path: str | None = None
   wandb_checkpoint_name: str | None = None
   """Optional checkpoint name within the W&B run to load (e.g. 'model_4000.pt')."""
+  checkpoint_file: str | None = None
+  """Checkpoint to resume from with ``--agent.resume True``: a local path, or a file
+  on the Hugging Face Hub as hf://<owner>/<repo>[@<revision>]/<path>."""
   gpu_ids: list[int] | Literal["all"] | None = field(default_factory=lambda: [0])
 
   @staticmethod
@@ -113,9 +122,21 @@ def run_train(task_id: str, cfg: TrainConfig, log_dir: Path) -> None:
 
   log_root_path = log_dir.parent  # Go up from specific run dir to experiment dir.
 
+  if cfg.checkpoint_file is not None and not cfg.agent.resume:
+    raise ValueError("`checkpoint_file` is only used with `--agent.resume True`.")
+
   resume_path: Path | None = None
   if cfg.agent.resume:
-    if cfg.wandb_run_path is not None:
+    if cfg.checkpoint_file is not None and cfg.wandb_run_path is not None:
+      raise ValueError("Give either `checkpoint_file` or `wandb_run_path`, not both.")
+    if cfg.checkpoint_file is not None:
+      if cfg.checkpoint_file.startswith(HF_PATH_PREFIX):
+        resume_path = get_hf_checkpoint_path(log_root_path, cfg.checkpoint_file)
+      else:
+        resume_path = Path(cfg.checkpoint_file)
+      if not resume_path.exists():
+        raise FileNotFoundError(f"Checkpoint file not found: {resume_path}")
+    elif cfg.wandb_run_path is not None:
       # Load checkpoint from W&B.
       resume_path, was_cached = get_wandb_checkpoint_path(
         log_root_path, Path(cfg.wandb_run_path), cfg.wandb_checkpoint_name
