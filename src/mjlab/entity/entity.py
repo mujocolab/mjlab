@@ -844,10 +844,6 @@ class Entity:
       site_effort_target=site_effort_target,
       encoder_bias=encoder_bias,
     )
-    # Position targets zeroed by reset() and not set since.
-    self._cleared_joint_pos_target = torch.zeros_like(
-      joint_pos_target, dtype=torch.bool
-    )
 
   def update(self, dt: float) -> None:
     """Advance actuator internal state by one physics substep.
@@ -864,7 +860,6 @@ class Entity:
     and by commands that teleport the robot to a new pose mid-episode.
     """
     self._data.clear_state(env_ids)
-    self._cleared_joint_pos_target[slice(None) if env_ids is None else env_ids] = True
 
     for act in self._actuators:
       act.reset(env_ids)
@@ -886,19 +881,10 @@ class Entity:
 
     Pass ``env_ids`` after a reset to initialize only those environments' controls
     and backfill their actuator histories without advancing simulation time.
-    Cleared position targets are written as the post-reset joint positions, so
-    delayed actuators hold the reset pose instead of commanding 0.
+    Since joint state writes seed the position targets, delayed actuators then hold
+    the post-reset pose instead of commanding 0.
     """
-    if env_ids is None or not self.is_actuated:
-      self._apply_actuator_controls(env_ids)
-      return
-    targets = self._data.joint_pos_target
-    stored = targets[env_ids]
-    targets[env_ids] = torch.where(
-      self._cleared_joint_pos_target[env_ids], self._data.joint_pos[env_ids], stored
-    )
     self._apply_actuator_controls(env_ids)
-    targets[env_ids] = stored
 
   def write_ctrl_to_sim(
     self,
@@ -1008,7 +994,8 @@ class Entity:
     """Set the joint state into the simulation.
 
     The joint state consists of joint positions and velocities. It does not include
-    the root state.
+    the root state. Also sets the position targets of these joints to `position`;
+    see `write_joint_position_to_sim()`.
 
     Args:
       position: Tensor of shape (N, num_joints) where N is the number of environments.
@@ -1018,7 +1005,8 @@ class Entity:
       env_ids: Optional tensor or slice specifying which environments to set. If
         None, all environments are set.
     """
-    self._data.write_joint_state(position, velocity, joint_ids, env_ids)
+    self.write_joint_position_to_sim(position, joint_ids, env_ids)
+    self.write_joint_velocity_to_sim(velocity, joint_ids, env_ids)
 
   def write_joint_position_to_sim(
     self,
@@ -1029,6 +1017,10 @@ class Entity:
     """Set the joint positions into the simulation. Like `write_joint_state_to_sim()`
     but only sets joint positions.
 
+    Also sets the position targets of these joints to `position`, so a teleported
+    joint holds its new pose until a target is set. This overwrites targets set
+    earlier, so set targets after writing joint state.
+
     Args:
       position: Tensor of shape (N, num_joints) where N is the number of environments.
       joint_ids: Optional tensor or slice specifying which joints to set. If None,
@@ -1037,6 +1029,8 @@ class Entity:
         None, all environments are set.
     """
     self._data.write_joint_position(position, joint_ids, env_ids)
+    if self.is_actuated:
+      self.set_joint_position_target(position, joint_ids, env_ids)
 
   def write_joint_velocity_to_sim(
     self,
@@ -1075,7 +1069,6 @@ class Entity:
       joint_ids = slice(None)
     env_ids, joint_ids = _outer_index(env_ids, joint_ids)
     self._data.joint_pos_target[env_ids, joint_ids] = position
-    self._cleared_joint_pos_target[env_ids, joint_ids] = False
 
   def set_joint_velocity_target(
     self,

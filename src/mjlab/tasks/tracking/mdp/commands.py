@@ -314,13 +314,13 @@ class MotionCommand(CommandTerm):
     joint_vel: torch.Tensor,
   ) -> None:
     """Clip joint positions and write root + joint state to sim."""
+    self.robot.reset(env_ids=env_ids)
     soft_limits = self.robot.data.soft_joint_pos_limits[env_ids]
     joint_pos = torch.clip(joint_pos, soft_limits[:, :, 0], soft_limits[:, :, 1])
     self.robot.write_joint_state_to_sim(joint_pos, joint_vel, env_ids=env_ids)
 
     root_state = torch.cat([root_pos, root_ori, root_lin_vel, root_ang_vel], dim=-1)
     self.robot.write_root_state_to_sim(root_state, env_ids=env_ids)
-    self.robot.reset(env_ids=env_ids)
 
   def _resample_command(self, env_ids: torch.Tensor):
     if self.cfg.sampling_mode == "start":
