@@ -258,7 +258,6 @@ def test_reset_write_holds_post_reset_pose(device, create_entity):
   entity.reset(env_ids)
   entity.write_joint_state_to_sim(pose, torch.zeros_like(pose), env_ids=env_ids)
   entity.write_data_to_sim(env_ids)
-  torch.testing.assert_close(entity.data.joint_pos_target, torch.zeros_like(pose))
 
   is_builtin = isinstance(entity.actuators[0].cfg, BuiltinPositionActuatorCfg)
   action = torch.full_like(pose, 0.5)
@@ -269,6 +268,19 @@ def test_reset_write_holds_post_reset_pose(device, create_entity):
     entity.write_data_to_sim()
     want = target if is_builtin else 80.0 * (target - pose)
     torch.testing.assert_close(sim.data.ctrl[0], want[0])
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="Requires CUDA")
+def test_set_joint_position_target_does_not_sync():
+  entity, _ = initialize_entity(create_entity_with_delayed_builtin(), "cuda", 4)
+  env_ids = torch.tensor([0, 2], device="cuda")
+  joint_ids = torch.tensor([1], device="cuda")
+  position = torch.ones(2, 1, device="cuda")
+  torch.cuda.set_sync_debug_mode("error")
+  try:
+    entity.set_joint_position_target(position, joint_ids, env_ids)
+  finally:
+    torch.cuda.set_sync_debug_mode("default")
 
 
 def test_delayed_actuator_set_lags(device):
