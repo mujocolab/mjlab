@@ -38,8 +38,8 @@ Changed
   and site orientations as quaternions only, so ``sim.data`` no longer has ``xmat``,
   ``ximat``, ``geom_xmat`` or ``site_xmat``. Read ``xquat``, ``xiquat``,
   ``geom_xquat`` and ``site_xquat`` instead. Geom and site quaternions in
-  ``EntityData`` now come from these fields directly, so their sign can differ from
-  before.
+  ``EntityData`` and the frame quaternions in ``RayCastData`` now come from these
+  fields directly, so their sign can differ from before.
 - Removed ``solmix`` from ``GeomCfg`` and ``CollisionCfg``. MuJoCo 4.1 removed the
   per-geom ``solmix`` attribute.
 - ``demo`` downloads its checkpoint and motion from a GitHub release instead of
