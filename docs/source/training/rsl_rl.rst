@@ -259,6 +259,26 @@ To resume from a W&B run:
         --agent.resume True \
         --wandb-run-path your-entity/mjlab/run-id
 
+.. rubric:: Sharing a policy on the Hugging Face Hub
+
+``push`` uploads a trained policy to a Hugging Face Hub repo, so others can
+download or play it. It needs the hub extra (``pip install 'mjlab[hub]'``) and a
+login (``hf auth login`` or ``HF_TOKEN``).
+
+.. code-block:: bash
+
+    uv run push Mjlab-Velocity-Flat-Unitree-G1 \
+        --checkpoint-file logs/rsl_rl/g1_velocity/2025-01-27_14-30-00/model_1000.pt \
+        --repo-id your-org/g1-velocity
+
+It loads the checkpoint, exports the policy to ONNX with its metadata, rolls it
+out once to check its actions are finite and to record ``replay.mp4``, then
+uploads the checkpoint, ``policy.onnx``, the run's ``params/`` and a model card in
+one commit. The repo is created private if it does not exist, and files already
+in it are not overwritten unless you pass ``--force True``. Use
+``--dry-run True`` to prepare the files locally without uploading, and
+``--video False`` to skip the video.
+
 
 Citation
 --------
