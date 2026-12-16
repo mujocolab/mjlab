@@ -63,6 +63,7 @@ demo = "mjlab.scripts.demo:main"
 list-envs = "mjlab.scripts.list_envs:main"
 viz-nan = "mjlab.scripts.nan_viz:main"
 export-scene = "mjlab.scripts.export_scene:main"
+push = "mjlab.scripts.push:main"
 
 [dependency-groups]
 dev = [
@@ -72,6 +73,7 @@ dev = [
   "pytest>=v9.0.3",
   "ruff>=0.17.4",
   "ty>=0.0.101",
+  "huggingface-hub>=0.34",
 ]
 docs = [
   "myst-parser>=4.0.1",
@@ -93,6 +95,7 @@ docs = [
 cu130 = ["torch>=2.14.0"]
 cu126 = ["torch>=2.14.0"]
 cpu = ["torch>=2.14.0"]
+hub = ["huggingface-hub>=0.34"]
 
 [tool.uv]
 conflicts = [

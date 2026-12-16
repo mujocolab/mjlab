@@ -8,6 +8,10 @@ Upcoming version (not yet released)
 Added
 ^^^^^
 
+- Added a ``push`` command that uploads a trained policy to the Hugging Face Hub:
+  the checkpoint, the exported ONNX with its metadata, the training configs, a
+  replay video and a model card. It needs the new ``hub`` extra
+  (``pip install 'mjlab[hub]'``).
 - Added ``play --checkpoint-file latest`` to load the last checkpoint of the newest
   local run. Contribution by @Kaweees.
 - Added ``GridPatternCfg.offset`` to shift the ray grid in frame-local XY.
