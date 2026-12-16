@@ -127,6 +127,16 @@ Some commonly used top-level flags:
     # From the last checkpoint of the newest local run.
     uv run play Mjlab-Velocity-Flat-Unitree-G1 --checkpoint-file latest
 
+    # From a Hugging Face Hub repo (needs the hub extra: pip install 'mjlab[hub]').
+    uv run play Mjlab-Velocity-Flat-Unitree-G1 \
+        --checkpoint-file hf://your-org/g1-velocity/model_1000.pt
+
+Hub checkpoints are written as ``hf://<owner>/<repo>[@<revision>]/<path>``. A
+revision pins a branch, tag or commit, with any ``/`` URL-encoded
+(``@refs%2Fpr%2F1``). Files are downloaded to
+``logs/rsl_rl/{experiment_name}/hf_checkpoints/`` and reused on the next run. For a
+private repo, log in with ``hf auth login`` or set ``HF_TOKEN``.
+
 Key ``play`` arguments:
 
 ``--agent``
@@ -258,6 +268,15 @@ To resume from a W&B run:
         --num-envs 4096 \
         --agent.resume True \
         --wandb-run-path your-entity/mjlab/run-id
+
+To resume from a specific checkpoint file, local or on the Hugging Face Hub:
+
+.. code-block:: bash
+
+    uv run train Mjlab-Velocity-Flat-Unitree-G1 \
+        --num-envs 4096 \
+        --agent.resume True \
+        --checkpoint-file hf://your-org/g1-velocity/model_1000.pt
 
 
 Citation
