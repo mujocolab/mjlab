@@ -848,6 +848,8 @@ class Entity:
     self._cleared_joint_pos_target = torch.zeros_like(
       joint_pos_target, dtype=torch.bool
     )
+    # Device-side False so set_joint_position_target never syncs.
+    self._false = torch.zeros((), dtype=torch.bool, device=device)
 
   def update(self, dt: float) -> None:
     """Advance actuator internal state by one physics substep.
@@ -1075,7 +1077,7 @@ class Entity:
       joint_ids = slice(None)
     env_ids, joint_ids = _outer_index(env_ids, joint_ids)
     self._data.joint_pos_target[env_ids, joint_ids] = position
-    self._cleared_joint_pos_target[env_ids, joint_ids] = False
+    self._cleared_joint_pos_target[env_ids, joint_ids] = self._false
 
   def set_joint_velocity_target(
     self,

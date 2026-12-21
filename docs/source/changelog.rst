@@ -74,6 +74,8 @@ Changed
 Fixed
 ^^^^^
 
+- ``Entity.set_joint_position_target``, which action terms call every physics
+  substep, no longer forces a GPU sync.
 - ``project_points()`` now keeps the leading dimension for a batch of one and
   returns unbatched projections without an extra dimension.
 - YAM RGB and depth cube-lifting tasks now use separate experiment directories,
