@@ -603,6 +603,8 @@ TorchScript exporter, and bumps <code class="docutils literal notranslate"><span
 instead of <code class="docutils literal notranslate"><span class="pre">mujoco</span></code>. To upgrade an existing environment, run
 <code class="docutils literal notranslate"><span class="pre">uv</span> <span class="pre">sync</span> <span class="pre">--reinstall-package</span> <span class="pre">mujoco-core</span></code>: removing <code class="docutils literal notranslate"><span class="pre">mujoco</span></code> deletes files that
 <code class="docutils literal notranslate"><span class="pre">mujoco-core</span></code> shares with it.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">EntityData</span></code> position accessors read positions directly, avoiding unused
+quaternion calculations and full-pose allocations.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">requires_model_fields</span></code> no longer takes <code class="docutils literal notranslate"><span class="pre">recompute</span></code>: the event manager infers
 which derived constants to recompute from the listed fields, using MuJoCo Warp’s
 <code class="docutils literal notranslate"><span class="pre">set_const</span></code> groups. <code class="docutils literal notranslate"><span class="pre">RecomputeLevel</span></code> is removed, and
@@ -733,6 +735,9 @@ replaced by a heading turn or its velocity by the world frame sample.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">MaterialCfg.geom_names_expr</span></code> now assigns the material to all matching unnamed
 geoms. Previously it looked up matched names via <code class="docutils literal notranslate"><span class="pre">spec.geom(name)</span></code>, which always
 returned the first unnamed geom and left any remaining unnamed geoms unchanged.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">train</span></code> now falls back to the CPU with a warning when no CUDA GPU is found, e.g.
+on macOS. Previously the default <code class="docutils literal notranslate"><span class="pre">--gpu-ids</span> <span class="pre">&quot;[0]&quot;</span></code> raised an <code class="docutils literal notranslate"><span class="pre">IndexError</span></code>
+unless <code class="docutils literal notranslate"><span class="pre">--gpu-ids</span> <span class="pre">None</span></code> was passed.</p></li>
 </ul>
 </section>
 </section>
