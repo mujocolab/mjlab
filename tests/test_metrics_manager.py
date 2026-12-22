@@ -241,6 +241,25 @@ def test_metrics_substep_shape_validation_rejects_bad_compute_output(mock_env):
     manager.compute_substep()
 
 
+@pytest.mark.parametrize("reduction", ["last", "max"])
+def test_reset_without_steps_reports_zero(mock_env, reduction):
+  cfg = {
+    "term": MetricsTermCfg(
+      func=lambda env: torch.full((env.num_envs,), -2.0, device=env.device),
+      reduce=reduction,
+    )
+  }
+  manager = MetricsManager(cfg, mock_env)
+  key = "Episode_Metrics/term"
+  assert manager.reset()[key].item() == 0.0
+
+  manager.compute()
+  first = torch.tensor([0])
+  assert manager.reset(first)[key].item() == -2.0
+  assert manager.reset(first)[key].item() == 0.0
+  assert manager.reset(torch.tensor([1]))[key].item() == -2.0
+
+
 def test_reduce_max_reports_episode_peak(mock_env):
   """reduce='max' reports the highest value seen during the episode."""
   step = [0]

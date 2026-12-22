@@ -131,11 +131,13 @@ class MetricsManager(ManagerBase):
     for idx, key in enumerate(self._episode_sums):
       reduce = self._term_cfgs[idx].reduce
       if reduce == "max":
-        extras["Episode_Metrics/" + key] = torch.mean(self._episode_max[key][env_ids])
+        values = self._episode_max[key][env_ids]
+        extras["Episode_Metrics/" + key] = torch.where(counts > 0, values, 0.0).mean()
         self._episode_max[key][env_ids] = float("-inf")
 
       elif reduce == "last":
-        extras["Episode_Metrics/" + key] = torch.mean(self._step_values[env_ids, idx])
+        values = self._step_values[env_ids, idx]
+        extras["Episode_Metrics/" + key] = torch.where(counts > 0, values, 0.0).mean()
 
       elif reduce == "sum":
         extras["Episode_Metrics/" + key] = torch.mean(self._episode_sums[key][env_ids])
