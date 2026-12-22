@@ -1202,6 +1202,45 @@ def test_padding_slots_get_disabled():
   assert all(d >= 0 for d in sphere_dataid[:3])
 
 
+def _box_spec(half: float) -> mujoco.MjSpec:
+  """Box mesh with faces (MuJoCo builds a hull for a faceless mesh regardless)."""
+  spec = mujoco.MjSpec()
+  m = spec.add_mesh()
+  m.name = "box"
+  corners = [
+    (x, y, z) for x in (-half, half) for y in (-half, half) for z in (-half, half)
+  ]
+  m.uservert = [c for corner in corners for c in corner]
+  m.userface = [
+    0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1,
+    2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3,
+  ]  # fmt: skip
+  body = spec.worldbody.add_body()
+  body.name = "prop"
+  body.add_freejoint()
+  site = body.add_site()
+  site.name = "tip"
+  g = body.add_geom()
+  g.name = "col"
+  g.type = mujoco.mjtGeom.mjGEOM_MESH
+  g.meshname = "box"
+  return spec
+
+
+def test_every_variant_collision_mesh_has_hull():
+  """Every variant's collision mesh has the hull polygons multi-contact reads."""
+  scene_spec, vi = _build_scene_with_variants(
+    lambda: _box_spec(0.02), lambda: _box_spec(0.03)
+  )
+  result = build_variant_model(scene_spec, 4, vi)
+
+  slot_geom = f"object/{vi[0][1].slots[0].template_geom_name}"
+  gid = mujoco.mj_name2id(result.mj_model, mujoco.mjtObj.mjOBJ_GEOM, slot_geom)
+  dataid = result.wp_model.geom_dataid.numpy()[:, gid]
+  assert len(set(dataid)) == 2
+  assert np.all(result.wp_model.mesh_polynum.numpy()[dataid] > 0)
+
+
 def test_dependent_fields_match_individual_compilation():
   """Per-world body_mass matches independently compiled variant models."""
   scene_spec, vi = _build_scene_with_variants(_simple_sphere_spec, _simple_cone_spec)

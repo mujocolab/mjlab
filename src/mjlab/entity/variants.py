@@ -1104,6 +1104,27 @@ def _qualified_slot_geom_name(entity_prefix: str, template_geom_name: str) -> st
   return f"{entity_prefix}{template_geom_name}"
 
 
+def _request_variant_hulls(
+  spec: mujoco.MjSpec,
+  variant_info: list[tuple[str, VariantMetadata]],
+) -> None:
+  """Request convex hulls for every variant's collision meshes.
+
+  MuJoCo only builds the hulls that collision reads for meshes used by a collision
+  geom, and slot geoms only use variant 0's meshes.
+  """
+  for entity_prefix, metadata in variant_info:
+    for variant_name, slot_specs in zip(
+      metadata.variant_names, metadata.variant_slot_specs, strict=True
+    ):
+      for slot, gspec in zip(metadata.slots, slot_specs, strict=True):
+        if gspec is None or slot.key.role != "collision":
+          continue
+        spec.mesh(
+          _qualified_mesh_name(entity_prefix, variant_name, gspec.mesh_name)
+        ).needhull = True
+
+
 def _populate_dependent_fields(
   m: mjwarp.Model,
   padded_model: mujoco.MjModel,
@@ -1335,6 +1356,7 @@ def build_variant_model(
     model, and per-entity world-to-variant mappings.
   """
   spec = spec.copy()
+  _request_variant_hulls(spec, variant_info)
   model = spec.compile()
   if configure_model is not None:
     configure_model(model)
