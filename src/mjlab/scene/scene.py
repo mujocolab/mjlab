@@ -199,6 +199,7 @@ class Scene:
         raycast_sensors=raycast_sensors,
         device=self._device,
         backend=render_backend,
+        env_origins=self.env_origins,
       )
 
   def reset(self, env_ids: torch.Tensor | slice | None = None) -> None:
