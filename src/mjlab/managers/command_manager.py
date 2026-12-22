@@ -12,6 +12,7 @@ import torch
 from prettytable import PrettyTable
 
 from mjlab.managers.manager_base import ManagerBase, ManagerTermBase
+from mjlab.utils.torch import fill_indexed
 
 if TYPE_CHECKING:
   import viser
@@ -103,8 +104,8 @@ class CommandTerm(ManagerTermBase):
     extras = {}
     for metric_name, metric_value in self.metrics.items():
       extras[metric_name] = torch.mean(metric_value[env_ids]).item()
-      metric_value[env_ids] = 0.0
-    self.command_counter[env_ids] = 0
+      fill_indexed(metric_value, 0, env_ids, 0.0)
+    fill_indexed(self.command_counter, 0, env_ids, 0)
     self._resample(env_ids)
     return extras
 

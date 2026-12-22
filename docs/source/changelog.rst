@@ -42,6 +42,9 @@ Added
 Changed
 ^^^^^^^
 
+- Indexed scalar reset writes in buffers, managers, and ``ManagerBasedRlEnv`` now use
+  ``index_fill_`` / ``fill_`` for 1-D same-device ``torch.long`` indices and full
+  slices, avoiding implicit CUDA scalar-copy synchronization :issue:`1296`.
 - Upgraded MuJoCo and MuJoCo Warp to 4.2.0. MuJoCo Warp 4.1 keeps body, inertia, geom
   and site orientations as quaternions only, so ``sim.data`` no longer has ``xmat``,
   ``ximat``, ``geom_xmat`` or ``site_xmat``. Read ``xquat``, ``xiquat``,

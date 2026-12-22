@@ -1,4 +1,7 @@
+from __future__ import annotations
+
 import warnings
+from typing import Any
 
 import torch
 from packaging.version import parse
@@ -50,3 +53,38 @@ def _configure_pre29(allow_tf32: bool):
   """Configure PyTorch CUDA and cuDNN backends for PyTorch <2.9."""
   torch.backends.cuda.matmul.allow_tf32 = allow_tf32
   torch.backends.cudnn.allow_tf32 = allow_tf32
+
+
+def fill_indexed(
+  tensor: torch.Tensor,
+  dim: int,
+  ids: torch.Tensor | list[int] | slice | None,
+  value: float | int | bool,
+) -> None:
+  """Fill indexed slices of ``tensor`` along ``dim`` with a scalar ``value``.
+
+  Uses ``tensor.fill_`` for full slices and ``tensor.index_fill_`` for 1-D
+  same-device ``torch.long`` index tensors, avoiding PyTorch's implicit
+  CPU-to-CUDA scalar-copy synchronization on indexed scalar writes. Falls back
+  to standard indexing for other supported index forms (Python lists, slices,
+  boolean masks, or cross-device tensors).
+  """
+  if ids is None or (isinstance(ids, slice) and ids == slice(None)):
+    tensor.fill_(value)
+    return
+  if (
+    isinstance(ids, torch.Tensor)
+    and ids.dtype == torch.long
+    and ids.ndim == 1
+    and ids.device == tensor.device
+  ):
+    tensor.index_fill_(dim, ids, value)
+    return
+  if dim == 0:
+    tensor[ids] = value
+  elif dim == 1:
+    tensor[:, ids] = value
+  else:
+    idx: list[Any] = [slice(None)] * tensor.ndim
+    idx[dim] = ids
+    tensor[tuple(idx)] = value

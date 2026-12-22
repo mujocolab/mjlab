@@ -5,6 +5,7 @@ from __future__ import annotations
 import torch
 
 from mjlab.utils.buffers import CircularBuffer
+from mjlab.utils.torch import fill_indexed
 
 
 class DelayBuffer:
@@ -197,7 +198,7 @@ class DelayBuffer:
     """
     idx = slice(None) if batch_ids is None else batch_ids
     self._current_lags[idx] = lags.clamp(self.min_lag, self.max_lag)
-    self._needs_lag[idx] = False
+    fill_indexed(self._needs_lag, 0, idx, False)
 
   def reset(self, batch_ids: list[int] | torch.Tensor | slice | None = None) -> None:
     """Reset specified environments to initial state.
@@ -214,9 +215,9 @@ class DelayBuffer:
     if not self.per_env and batch_ids is not None:
       return
     idx = slice(None) if batch_ids is None else batch_ids
-    self._current_lags[idx] = 0
-    self._needs_lag[idx] = True
-    self._step_count[idx] = 0
+    fill_indexed(self._current_lags, 0, idx, 0)
+    fill_indexed(self._needs_lag, 0, idx, True)
+    fill_indexed(self._step_count, 0, idx, 0)
     if self._staggered:
       new_phases = torch.randint(
         0,
