@@ -8,6 +8,9 @@ Upcoming version (not yet released)
 Added
 ^^^^^
 
+- Added ``Entity.find_tendons_by_actuator_names()`` and
+  ``Entity.find_sites_by_actuator_names()``, and a ``preserve_order`` argument to
+  ``Entity.find_joints_by_actuator_names()``.
 - Added ``play --checkpoint-file latest`` to load the last checkpoint of the newest
   local run. Contribution by @Kaweees.
 - Added ``GridPatternCfg.offset`` to shift the ray grid in frame-local XY.
@@ -30,16 +33,28 @@ Added
   The velocity, manipulation and tracking runners now share this export path.
 - The Unitree G1 model limits ankle roll and pitch jointly, with fixed tendons that
   model the coupled mechanical stops of the push-rod ankle.
+- Added ``ManagerBasedRlEnvCfg.capture_terminal_observations`` to store the pre-reset
+  observation of done environments in ``extras["terminal"]`` :issue:`1026`.
 
 Changed
 ^^^^^^^
 
 - ``demo`` downloads its checkpoint and motion from a GitHub release instead of
   Google Cloud Storage.
+- Removed deprecated TorchScript API usage across the codebase:
+
+  - ``LearnedMlpActuator`` now loads ``torch.export`` (``.pt2``) archives saved
+    with ``torch.export.save()`` instead of TorchScript files.
+  - ONNX policy export now uses PyTorch's default ``torch.export``-based exporter
+    with ``external_data=False`` instead of the legacy ``dynamo=False``
+    TorchScript exporter, and bumps ``onnxscript`` to ``>=0.7.2``.
+  - Removed ``@torch.jit.script`` decorators from ``mjlab.utils.lab_api.math``.
 - Upgraded MuJoCo and MuJoCo Warp to 4.0.1. mjlab now depends on ``mujoco-core``
   instead of ``mujoco``. To upgrade an existing environment, run
   ``uv sync --reinstall-package mujoco-core``: removing ``mujoco`` deletes files that
   ``mujoco-core`` shares with it.
+- ``EntityData`` position accessors read positions directly, avoiding unused
+  quaternion calculations and full-pose allocations.
 - ``requires_model_fields`` no longer takes ``recompute``: the event manager infers
   which derived constants to recompute from the listed fields, using MuJoCo Warp's
   ``set_const`` groups. ``RecomputeLevel`` is removed, and
@@ -74,6 +89,8 @@ Changed
 Fixed
 ^^^^^
 
+- Joint actions now respect ``BaseActionCfg.preserve_order``.
+- Actions now only select targets driven by an actuator of their transmission type.
 - ``project_points()`` now keeps the leading dimension for a batch of one and
   returns unbatched projections without an extra dimension.
 - YAM RGB and depth cube-lifting tasks now use separate experiment directories,
@@ -81,8 +98,6 @@ Fixed
 - ``EntityData.gravity_vec_w`` now initializes from normalized model gravity, so
   orientation observations, rewards, and terminations respect tilted gravity
   :issue:`1318`.
-- Pose interpolation returns both endpoints when no intermediate poses are
-  requested and preserves small nonzero rotations along the path.
 - Domain randomization of body poses, centers of mass, masses and ``qpos0`` now keeps
   equality constraint anchors (``eq_data``) and tracking camera and light references
   per world. Previously every world used world 0's values.
@@ -107,6 +122,14 @@ Fixed
 - Delayed position actuators now hold the post-reset joint positions until the
   first action arrives, instead of driving toward 0 for their first ``lag``
   physics steps after every reset. Targets set during the reset are kept.
+- Additive observation bias now preserves scalar and multidimensional observation
+  shapes. Spatial dimensions no longer cause broadcasting errors or share biases
+  across environments, and partial resets only resample the selected environments.
+- ``quat_slerp`` no longer modifies its second input when selecting the shortest
+  rotation path, preserving input views and allowing inputs that require gradients.
+- ``csv_to_npz`` now computes angular velocities for two-frame motions, including
+  clips reduced to two frames by cropping or resampling.
+- Preserve mesh convex hull vertex limits when merging non-first mesh variants.
 - ``posture`` and ``variable_posture`` now pair each joint with its own ``std`` when
   ``asset_cfg.preserve_order=True``.
 - ``apply_body_impulse`` now applies ``body_point_offset`` in the body frame, as
@@ -121,6 +144,8 @@ Fixed
 - Partial environment resets now preserve untouched environments' actuator delay
   histories, lag schedules, and control outputs in both explicit and automatic
   resets :issue:`1216`.
+- Pose interpolation returns both endpoints when no intermediate poses are
+  requested and preserves small nonzero rotations along the path.
 - ``VideoRecorder`` now evaluates ``episode_trigger`` only at the start of an episode,
   so a recording no longer restarts mid-episode and overwrites the video.
 - String-keyed ``dr.geom_size`` and isotropic ``dr.pair_friction`` ranges now
@@ -170,6 +195,9 @@ Fixed
 - ``MaterialCfg.geom_names_expr`` now assigns the material to all matching unnamed
   geoms. Previously it looked up matched names via ``spec.geom(name)``, which always
   returned the first unnamed geom and left any remaining unnamed geoms unchanged.
+- ``train`` now falls back to the CPU with a warning when no CUDA GPU is found, e.g.
+  on macOS. Previously the default ``--gpu-ids "[0]"`` raised an ``IndexError``
+  unless ``--gpu-ids None`` was passed.
 
 Version 1.6.0 (August 8, 2026)
 ------------------------------
