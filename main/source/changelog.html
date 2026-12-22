@@ -735,6 +735,8 @@ resets <a class="extlink-issue reference external" href="https://github.com/mujo
 requested and preserves small nonzero rotations along the path.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">VideoRecorder</span></code> now evaluates <code class="docutils literal notranslate"><span class="pre">episode_trigger</span></code> only at the start of an episode,
 so a recording no longer restarts mid-episode and overwrites the video.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">VariantEntityCfg</span></code> now builds convex hulls for every variant’s collision meshes, not
+only the first variant’s <a class="extlink-issue reference external" href="https://github.com/mujocolab/mjlab/issues/1399">#1399</a>.</p></li>
 <li><p>String-keyed <code class="docutils literal notranslate"><span class="pre">dr.geom_size</span></code> and isotropic <code class="docutils literal notranslate"><span class="pre">dr.pair_friction</span></code> ranges now
 post-process only the matched geoms and pairs, not the whole <code class="docutils literal notranslate"><span class="pre">asset_cfg</span></code> selection.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">joint_pos=None</span></code> now reads an entity’s own slots of the scene keyframe as float32.
