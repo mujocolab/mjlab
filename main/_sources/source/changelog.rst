@@ -111,6 +111,9 @@ Fixed
   with spatial tendons now recomputes tendon rest lengths and inverse weights, and
   randomizing ``site_pos`` or ``site_quat`` with site transmission actuators now
   recomputes ``actuator_acc0``.
+- ``Simulation`` no longer raises ``nconmax overflow`` when an entity penetrates the
+  scene at its spec pose. ``play Mjlab-Velocity-Rough-Unitree-G1`` failed this way on
+  some random terrains. Contribution by @VihaanAgarwal.
 - ``dr.cam_pos``, ``dr.cam_quat``, ``dr.light_pos`` and ``dr.light_dir`` now update
   tracking cameras and lights, and viewers show them at each world's pose.
 - DR terms that list ``jnt_pos`` or ``jnt_axis`` in ``requires_model_fields`` now

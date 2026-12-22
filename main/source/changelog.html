@@ -663,6 +663,9 @@ checkpoint, including a W&amp;B download, is now resolved once before the worker
 with spatial tendons now recomputes tendon rest lengths and inverse weights, and
 randomizing <code class="docutils literal notranslate"><span class="pre">site_pos</span></code> or <code class="docutils literal notranslate"><span class="pre">site_quat</span></code> with site transmission actuators now
 recomputes <code class="docutils literal notranslate"><span class="pre">actuator_acc0</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">Simulation</span></code> no longer raises <code class="docutils literal notranslate"><span class="pre">nconmax</span> <span class="pre">overflow</span></code> when an entity penetrates the
+scene at its spec pose. <code class="docutils literal notranslate"><span class="pre">play</span> <span class="pre">Mjlab-Velocity-Rough-Unitree-G1</span></code> failed this way on
+some random terrains. Contribution by &#64;VihaanAgarwal.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">dr.cam_pos</span></code>, <code class="docutils literal notranslate"><span class="pre">dr.cam_quat</span></code>, <code class="docutils literal notranslate"><span class="pre">dr.light_pos</span></code> and <code class="docutils literal notranslate"><span class="pre">dr.light_dir</span></code> now update
 tracking cameras and lights, and viewers show them at each world’s pose.</p></li>
 <li><p>DR terms that list <code class="docutils literal notranslate"><span class="pre">jnt_pos</span></code> or <code class="docutils literal notranslate"><span class="pre">jnt_axis</span></code> in <code class="docutils literal notranslate"><span class="pre">requires_model_fields</span></code> now

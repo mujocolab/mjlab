@@ -574,6 +574,20 @@ document.write(`
 
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_make_template_data</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="n">mujoco</span><span class="o">.</span><span class="n">MjModel</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">mujoco</span><span class="o">.</span><span class="n">MjData</span><span class="p">:</span>
+<span class="w">  </span><span class="sd">&quot;&quot;&quot;Run forward kinematics on the template pose, without contacts.</span>
+
+<span class="sd">  The template pose is not an environment state. Entities sit at their spec poses and</span>
+<span class="sd">  can penetrate the terrain, and those contacts would count against nconmax and njmax.</span>
+<span class="sd">  &quot;&quot;&quot;</span>
+  <span class="n">data</span> <span class="o">=</span> <span class="n">mujoco</span><span class="o">.</span><span class="n">MjData</span><span class="p">(</span><span class="n">model</span><span class="p">)</span>
+  <span class="n">disableflags</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">opt</span><span class="o">.</span><span class="n">disableflags</span>
+  <span class="n">model</span><span class="o">.</span><span class="n">opt</span><span class="o">.</span><span class="n">disableflags</span> <span class="o">|=</span> <span class="n">mujoco</span><span class="o">.</span><span class="n">mjtDisableBit</span><span class="o">.</span><span class="n">mjDSBL_CONTACT</span>
+  <span class="n">mujoco</span><span class="o">.</span><span class="n">mj_forward</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">data</span><span class="p">)</span>
+  <span class="n">model</span><span class="o">.</span><span class="n">opt</span><span class="o">.</span><span class="n">disableflags</span> <span class="o">=</span> <span class="n">disableflags</span>
+  <span class="k">return</span> <span class="n">data</span>
+
+
 <div class="viewcode-block" id="SimulationCfg">
 <a class="viewcode-back" href="../../../source/api/sim.html#mjlab.sim.SimulationCfg">[docs]</a>
 <span class="nd">@dataclass</span><span class="p">(</span><span class="n">kw_only</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
@@ -706,8 +720,7 @@ document.write(`
   <span class="k">def</span><span class="w"> </span><span class="nf">_init_with_model</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">model</span><span class="p">:</span> <span class="n">mujoco</span><span class="o">.</span><span class="n">MjModel</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Standard path: build warp model from compiled MjModel.&quot;&quot;&quot;</span>
     <span class="bp">self</span><span class="o">.</span><span class="n">_mj_model</span> <span class="o">=</span> <span class="n">model</span>
-    <span class="bp">self</span><span class="o">.</span><span class="n">_mj_data</span> <span class="o">=</span> <span class="n">mujoco</span><span class="o">.</span><span class="n">MjData</span><span class="p">(</span><span class="n">model</span><span class="p">)</span>
-    <span class="n">mujoco</span><span class="o">.</span><span class="n">mj_forward</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_mj_model</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_mj_data</span><span class="p">)</span>
+    <span class="bp">self</span><span class="o">.</span><span class="n">_mj_data</span> <span class="o">=</span> <span class="n">_make_template_data</span><span class="p">(</span><span class="n">model</span><span class="p">)</span>
 
     <span class="k">with</span> <span class="n">wp</span><span class="o">.</span><span class="n">ScopedDevice</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">wp_device</span><span class="p">):</span>
       <span class="bp">self</span><span class="o">.</span><span class="n">_wp_model</span> <span class="o">=</span> <span class="n">mjwarp</span><span class="o">.</span><span class="n">put_model</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_mj_model</span><span class="p">)</span>
@@ -735,8 +748,7 @@ document.write(`
         <span class="n">configure_model</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">mujoco</span><span class="o">.</span><span class="n">apply</span><span class="p">,</span>
       <span class="p">)</span>
       <span class="bp">self</span><span class="o">.</span><span class="n">_mj_model</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">mj_model</span>
-      <span class="bp">self</span><span class="o">.</span><span class="n">_mj_data</span> <span class="o">=</span> <span class="n">mujoco</span><span class="o">.</span><span class="n">MjData</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_mj_model</span><span class="p">)</span>
-      <span class="n">mujoco</span><span class="o">.</span><span class="n">mj_forward</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_mj_model</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_mj_data</span><span class="p">)</span>
+      <span class="bp">self</span><span class="o">.</span><span class="n">_mj_data</span> <span class="o">=</span> <span class="n">_make_template_data</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_mj_model</span><span class="p">)</span>
 
       <span class="bp">self</span><span class="o">.</span><span class="n">_wp_model</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">wp_model</span>
       <span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">apply_wp_opt</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_wp_model</span><span class="o">.</span><span class="n">opt</span><span class="p">)</span>
