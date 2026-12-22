@@ -164,6 +164,8 @@ Fixed
   ``asset_cfg.preserve_order=True``.
 - ``apply_body_impulse`` now applies ``body_point_offset`` in the body frame, as
   documented, instead of the body's principal inertia frame.
+- ``play --no-terminations`` no longer raises for tasks that use
+  ``termination_curriculum`` :issue:`1272`.
 - ``NoiseModelWithAdditiveBias`` no longer crashes on the first reset when
   ``bias_noise_cfg`` has per-dimension (tuple) ranges.
 - ``export-scene`` and ``Scene.write`` once again copy entity mesh files into
