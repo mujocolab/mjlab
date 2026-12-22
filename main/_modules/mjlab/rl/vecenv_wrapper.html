@@ -509,7 +509,8 @@ document.write(`
     <span class="k">assert</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">term_or_trunc</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">)</span>
     <span class="n">dones</span> <span class="o">=</span> <span class="n">term_or_trunc</span><span class="o">.</span><span class="n">to</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">long</span><span class="p">)</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">is_finite_horizon</span><span class="p">:</span>
-      <span class="n">extras</span><span class="p">[</span><span class="s2">&quot;time_outs&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">truncated</span>
+      <span class="c1"># A true terminal transition must not bootstrap, even at the time limit.</span>
+      <span class="n">extras</span><span class="p">[</span><span class="s2">&quot;time_outs&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">truncated</span> <span class="o">&amp;</span> <span class="o">~</span><span class="n">terminated</span>
     <span class="k">return</span> <span class="p">(</span>
       <span class="bp">self</span><span class="o">.</span><span class="n">_to_tensordict</span><span class="p">(</span><span class="n">obs_dict</span><span class="p">),</span>
       <span class="n">rew</span><span class="p">,</span>

@@ -647,6 +647,8 @@ attribute of the <code class="docutils literal notranslate"><span class="pre">rs
 returns unbatched projections without an extra dimension.</p></li>
 <li><p>YAM RGB and depth cube-lifting tasks now use separate experiment directories,
 <code class="docutils literal notranslate"><span class="pre">yam_lift_cube_rgb</span></code> and <code class="docutils literal notranslate"><span class="pre">yam_lift_cube_depth</span></code>.</p></li>
+<li><p>The RSL-RL wrapper no longer bootstraps through true terminations that
+coincide with a time limit.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">EntityData.gravity_vec_w</span></code> now initializes from normalized model gravity, so
 orientation observations, rewards, and terminations respect tilted gravity
 <a class="extlink-issue reference external" href="https://github.com/mujocolab/mjlab/issues/1318">#1318</a>.</p></li>

@@ -621,8 +621,9 @@ interface. It handles three things:</p>
 <li><p><strong>Observation format</strong>: translates observation dictionaries into the
 <code class="docutils literal notranslate"><span class="pre">TensorDict</span></code> format RSL-RL expects.</p></li>
 <li><p><strong>Done signal</strong>: merges <code class="docutils literal notranslate"><span class="pre">terminated</span></code> and <code class="docutils literal notranslate"><span class="pre">truncated</span></code> into a single
-<code class="docutils literal notranslate"><span class="pre">dones</span></code> tensor and passes <code class="docutils literal notranslate"><span class="pre">time_outs</span></code> through <code class="docutils literal notranslate"><span class="pre">extras</span></code> so RSL-RL can
-bootstrap correctly on truncated episodes.</p></li>
+<code class="docutils literal notranslate"><span class="pre">dones</span></code> tensor. In infinite-horizon tasks, <code class="docutils literal notranslate"><span class="pre">extras[&quot;time_outs&quot;]</span></code> marks
+truncations without a true termination, so RSL-RL bootstraps only those
+episodes.</p></li>
 <li><p><strong>Action clipping</strong>: applies optional action clipping when <code class="docutils literal notranslate"><span class="pre">clip_actions</span></code>
 is set in the runner config.</p></li>
 </ol>
