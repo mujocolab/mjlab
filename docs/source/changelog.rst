@@ -168,6 +168,7 @@ Fixed
   ``termination_curriculum`` :issue:`1272`.
 - ``NoiseModelWithAdditiveBias`` no longer crashes on the first reset when
   ``bias_noise_cfg`` has per-dimension (tuple) ranges.
+- ``configure_torch_backends`` no longer breaks the ``torch.compile`` max-autotune modes.
 - ``export-scene`` and ``Scene.write`` once again copy entity mesh files into
   ``assets/``. Exporting an asset_zoo robot wrote only ``scene.xml``, which then
   failed to load.
