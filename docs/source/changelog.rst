@@ -109,6 +109,10 @@ Fixed
   tracking cameras and lights, and viewers show them at each world's pose.
 - DR terms that list ``jnt_pos`` or ``jnt_axis`` in ``requires_model_fields`` now
   recompute the derived inertia constants.
+- Tactile sensors on mesh geoms now raise the documented ``ValueError`` when taxels
+  miss the convex hull. A ray parallel to a hull face, such as the side faces of an
+  axis-aligned box mesh, was counted as a hit, so the grid landed on the extended
+  face plane outside the geom.
 - ``BuiltinPdActuator`` now sends position and velocity targets to the right
   elements when ``EntityCfg.sort_actuators=True``. Contribution by @saikishor.
 - Observations no longer read sensor data cached before the ``forward()`` at the
