@@ -22,7 +22,7 @@ from mujoco_warp import rays
 from mjlab.entity import Entity
 from mjlab.sensor.builtin_sensor import ObjRef
 from mjlab.sensor.sensor import Sensor, SensorCfg
-from mjlab.utils.lab_api.math import quat_from_matrix
+from mjlab.utils.lab_api.math import matrix_from_quat
 
 if TYPE_CHECKING:
   from mjlab.sensor.sensor_context import SensorContext
@@ -490,7 +490,7 @@ class RayCastSensor(Sensor[RayCastData]):
     self._cached_world_origins: torch.Tensor | None = None
     self._cached_world_rays: torch.Tensor | None = None
     self._cached_frame_pos: torch.Tensor | None = None
-    self._cached_frame_mat: torch.Tensor | None = None
+    self._cached_frame_quat: torch.Tensor | None = None
 
     self._debug_vis_enabled: bool = True
     self._ctx: SensorContext | None = None
@@ -633,7 +633,7 @@ class RayCastSensor(Sensor[RayCastData]):
     assert self._local_offsets is not None
     assert self._local_directions is not None
     assert self._cached_frame_pos is not None
-    assert self._cached_frame_mat is not None
+    assert self._cached_frame_quat is not None
 
     data = self.data
     env_indices = list(visualizer.get_env_indices(data.distances.shape[0]))
@@ -643,9 +643,9 @@ class RayCastSensor(Sensor[RayCastData]):
     F = self._num_frames
     N = self._num_rays_per_frame
 
-    # Use cached frame poses [B, F, 3] / [B, F, 3, 3].
+    # Use cached frame poses [B, F, 3] / [B, F, 4].
     frame_pos = self._cached_frame_pos[env_indices]  # [K, F, 3]
-    frame_mat = self._cached_frame_mat[env_indices]  # [K, F, 3, 3]
+    frame_mat = matrix_from_quat(self._cached_frame_quat[env_indices])  # [K, F, 3, 3]
 
     K_envs = len(env_indices)
     # Compute alignment rotation for all frames.
@@ -723,24 +723,25 @@ class RayCastSensor(Sensor[RayCastData]):
     assert self._data is not None and self._model is not None
     assert self._local_offsets is not None and self._local_directions is not None
 
-    # Gather per-frame poses: [B, F, 3] and [B, F, 3, 3].
+    # Gather per-frame poses: [B, F, 3] and [B, F, 4].
     # Position is always the physical world position. Alignment only
     # affects ray directions (applied to frame_mat below).
     pos_list: list[torch.Tensor] = []
-    mat_list: list[torch.Tensor] = []
+    quat_list: list[torch.Tensor] = []
     for frame_type, obj_id, _ in self._frame_infos:
       if frame_type == "body":
         pos_list.append(self._data.xpos[:, obj_id])
-        mat_list.append(self._data.xmat[:, obj_id].view(-1, 3, 3))
+        quat_list.append(self._data.xquat[:, obj_id])
       elif frame_type == "site":
         pos_list.append(self._data.site_xpos[:, obj_id])
-        mat_list.append(self._data.site_xmat[:, obj_id].view(-1, 3, 3))
+        quat_list.append(self._data.site_xquat[:, obj_id])
       else:  # geom
         pos_list.append(self._data.geom_xpos[:, obj_id])
-        mat_list.append(self._data.geom_xmat[:, obj_id].view(-1, 3, 3))
+        quat_list.append(self._data.geom_xquat[:, obj_id])
 
     frame_pos = torch.stack(pos_list, dim=1)  # [B, F, 3]
-    frame_mat = torch.stack(mat_list, dim=1)  # [B, F, 3, 3]
+    frame_quat = torch.stack(quat_list, dim=1)  # [B, F, 4]
+    frame_mat = matrix_from_quat(frame_quat)  # [B, F, 3, 3]
 
     B, F = frame_pos.shape[:2]
     N = self._num_rays_per_frame
@@ -769,7 +770,7 @@ class RayCastSensor(Sensor[RayCastData]):
     self._cached_world_origins = world_origins_flat
     self._cached_world_rays = world_rays_flat
     self._cached_frame_pos = frame_pos  # [B, F, 3]
-    self._cached_frame_mat = frame_mat  # [B, F, 3, 3]
+    self._cached_frame_quat = frame_quat  # [B, F, 4]
 
   def raycast_kernel(self, rc: mjwarp.RenderContext) -> None:
     """IN-GRAPH: Execute BVH-accelerated raycast kernel."""
@@ -798,10 +799,9 @@ class RayCastSensor(Sensor[RayCastData]):
     assert self._cached_world_origins is not None
     assert self._cached_world_rays is not None
     assert self._cached_frame_pos is not None
-    assert self._cached_frame_mat is not None
+    assert self._cached_frame_quat is not None
 
     B = self._cached_frame_pos.shape[0]
-    F = self._num_frames
 
     assert self._ray_dist is not None and self._ray_normal is not None
     distances = wp.to_torch(self._ray_dist)
@@ -823,9 +823,7 @@ class RayCastSensor(Sensor[RayCastData]):
 
     # All frames: [B, F, 3] / [B, F, 4].
     self._frame_pos_w = self._cached_frame_pos
-    self._frame_quat_w = quat_from_matrix(
-      self._cached_frame_mat.reshape(B * F, 3, 3)
-    ).reshape(B, F, 4)
+    self._frame_quat_w = self._cached_frame_quat
 
     # First frame for backward compat: [B, 3] / [B, 4].
     assert self._frame_pos_w is not None and self._frame_quat_w is not None

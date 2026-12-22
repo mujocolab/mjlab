@@ -15,7 +15,7 @@ T = TypeVar("T")
 class TorchArray:
   """Warp array that behaves like a torch.Tensor with shared memory."""
 
-  def __init__(self, wp_array: wp.array, nworld: int | None = None) -> None:
+  def __init__(self, wp_array: wp.array[Any, Any], nworld: int | None = None) -> None:
     """Initialize the tensor proxy with a Warp array."""
     self._wp_array = wp_array
     # Workaround for Warp bug: wp.to_torch fails on empty CPU arrays.
@@ -54,7 +54,7 @@ class TorchArray:
       return torch.cuda.current_stream(self._tensor.device)
 
   @property
-  def wp_array(self) -> wp.array:
+  def wp_array(self) -> wp.array[Any, Any]:
     return self._wp_array
 
   def __repr__(self) -> str:
