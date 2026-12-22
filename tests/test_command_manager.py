@@ -10,7 +10,7 @@ from conftest import get_test_device
 from mjlab.envs import ManagerBasedRlEnv
 from mjlab.managers.command_manager import CommandTerm, CommandTermCfg
 from mjlab.tasks.cartpole.cartpole_env_cfg import cartpole_balance_env_cfg
-from mjlab.tasks.tracking.mdp.commands import MotionCommand
+from mjlab.tasks.tracking.mdp.commands import MotionCommand, MotionCommandCfg
 
 
 @pytest.fixture(scope="module")
@@ -177,3 +177,134 @@ def test_motion_command_timer_resample_triggers_forward():
   cmd._env.sim.forward.reset_mock()
   MotionCommand._update_command(cmd, env_ids=None)
   cmd._env.sim.forward.assert_not_called()
+
+
+def _make_adaptive_sampling_stub(
+  bin_failed_count: list[float],
+  *,
+  uniform_ratio: float = 0.1,
+  uniform_mixing: str = "mixture",
+  kernel_size: int = 1,
+  adaptive_lambda: float = 0.8,
+):
+  """A stub with just enough state to drive MotionCommand._adaptive_sampling."""
+  cmd = Mock()
+  cmd.device = "cpu"
+  cmd.bin_count = len(bin_failed_count)
+  cmd.bin_failed_count = torch.tensor(bin_failed_count, dtype=torch.float)
+  cmd._current_bin_failed = torch.zeros(cmd.bin_count, dtype=torch.float)
+  cmd.time_steps = torch.zeros(4, dtype=torch.long)
+  cmd.motion = Mock()
+  cmd.motion.time_step_total = cmd.bin_count * 10
+  cmd.cfg = Mock()
+  cmd.cfg.adaptive_uniform_ratio = uniform_ratio
+  cmd.cfg.adaptive_uniform_mixing = uniform_mixing
+  cmd.cfg.adaptive_kernel_size = kernel_size
+  cmd.cfg.adaptive_lambda = adaptive_lambda
+  kernel = torch.tensor([adaptive_lambda**i for i in range(kernel_size)])
+  cmd.kernel = kernel / kernel.sum()
+  cmd._env = Mock()
+  cmd._env.termination_manager.terminated = torch.zeros(4, dtype=torch.bool)
+  cmd.metrics = {
+    "sampling_entropy": torch.zeros(4),
+    "sampling_top1_prob": torch.zeros(4),
+    "sampling_top1_bin": torch.zeros(4),
+  }
+  cmd._compute_adaptive_sampling_probabilities = lambda: (
+    MotionCommand._compute_adaptive_sampling_probabilities(cmd)
+  )
+  return cmd
+
+
+def test_motion_command_adaptive_mixture_is_scale_invariant():
+  """Mixture mode keeps uniform floor invariant to failure count scale."""
+  base_counts = [0.0, 1.0, 0.0, 0.0, 0.0]
+  small_cmd = _make_adaptive_sampling_stub(
+    base_counts, uniform_ratio=0.1, uniform_mixing="mixture", kernel_size=1
+  )
+  large_cmd = _make_adaptive_sampling_stub(
+    [c * 4096.0 for c in base_counts],
+    uniform_ratio=0.1,
+    uniform_mixing="mixture",
+    kernel_size=1,
+  )
+
+  probs_small = MotionCommand._compute_adaptive_sampling_probabilities(small_cmd)
+  probs_large = MotionCommand._compute_adaptive_sampling_probabilities(large_cmd)
+
+  assert torch.allclose(probs_small, probs_large, atol=1e-6)
+  assert torch.isclose(probs_large.sum(), torch.tensor(1.0), atol=1e-6)
+  expected = torch.tensor([0.02, 0.92, 0.02, 0.02, 0.02])
+  assert torch.allclose(probs_large, expected, atol=1e-6)
+
+  # Also verify scale invariance with a non-trivial smoothing kernel.
+  k_small = _make_adaptive_sampling_stub(
+    [0.0, 0.0, 2.0, 1.0, 0.0],
+    uniform_ratio=0.2,
+    uniform_mixing="mixture",
+    kernel_size=3,
+    adaptive_lambda=0.8,
+  )
+  k_large = _make_adaptive_sampling_stub(
+    [0.0, 0.0, 2000.0, 1000.0, 0.0],
+    uniform_ratio=0.2,
+    uniform_mixing="mixture",
+    kernel_size=3,
+    adaptive_lambda=0.8,
+  )
+  p_k_small = MotionCommand._compute_adaptive_sampling_probabilities(k_small)
+  p_k_large = MotionCommand._compute_adaptive_sampling_probabilities(k_large)
+  assert torch.allclose(p_k_small, p_k_large, atol=1e-6)
+  assert torch.all(p_k_large >= 0.2 / 5.0 - 1e-6)
+
+  # End-to-end _adaptive_sampling updates top1_prob metric to match.
+  MotionCommand._adaptive_sampling(large_cmd, torch.tensor([0, 1]))
+  assert torch.allclose(
+    large_cmd.metrics["sampling_top1_prob"], torch.full((4,), 0.92), atol=1e-6
+  )
+
+
+def test_motion_command_adaptive_mixture_handles_zero_failures():
+  """Mixture mode falls back to exact uniform when no failures have occurred."""
+  cmd = _make_adaptive_sampling_stub(
+    [0.0, 0.0, 0.0, 0.0], uniform_ratio=0.0, uniform_mixing="mixture", kernel_size=2
+  )
+  probs = MotionCommand._compute_adaptive_sampling_probabilities(cmd)
+  assert torch.allclose(probs, torch.full((4,), 0.25), atol=1e-6)
+
+
+def test_motion_command_adaptive_additive_preserves_legacy_behavior():
+  """Default additive mode matches the legacy formula for backward compatibility."""
+  cfg = MotionCommandCfg(
+    resampling_time_range=(1.0, 1.0),
+    motion_file="dummy.npz",
+    anchor_body_name="pelvis",
+    body_names=("pelvis",),
+    entity_name="robot",
+  )
+  assert cfg.adaptive_uniform_mixing == "additive"
+
+  cmd = _make_adaptive_sampling_stub(
+    [0.0, 100.0, 0.0, 0.0],
+    uniform_ratio=0.1,
+    uniform_mixing="additive",
+    kernel_size=1,
+  )
+  probs = MotionCommand._compute_adaptive_sampling_probabilities(cmd)
+  expected = torch.tensor([0.025, 100.025, 0.025, 0.025]) / 100.1
+  assert torch.allclose(probs, expected, atol=1e-6)
+
+
+def test_motion_command_cfg_rejects_invalid_mixture_ratio():
+  """Mixture mode validates that adaptive_uniform_ratio lies in [0, 1]."""
+  for bad_ratio in (-0.1, 1.1):
+    with pytest.raises(ValueError, match="adaptive_uniform_ratio"):
+      MotionCommandCfg(
+        resampling_time_range=(1.0, 1.0),
+        motion_file="dummy.npz",
+        anchor_body_name="pelvis",
+        body_names=("pelvis",),
+        entity_name="robot",
+        adaptive_uniform_mixing="mixture",
+        adaptive_uniform_ratio=bad_ratio,
+      )
