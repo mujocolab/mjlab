@@ -552,29 +552,37 @@ class Entity:
       joint_subset = self.joint_names
     return resolve_matching_names(name_keys, joint_subset, preserve_order)
 
+  def _find_transmission_by_actuator_name(
+    self,
+    name_keys: str | Sequence[str],
+    transmission_type: TransmissionType,
+    target_names: Sequence[str],
+    preserve_order: bool,
+  ) -> tuple[list[int], list[str]]:
+    """Match names among the targets driven through the given transmission."""
+    # Collect actuated entities
+    actuated_names: set[str] = set()
+    for act in self._actuators:
+      if act.transmission_type == transmission_type:
+        actuated_names.update(act.target_names)
+    name_to_entity_idx = [
+      i for i, name in enumerate(target_names) if name in actuated_names
+    ]
+
+    matched, matched_names = resolve_matching_names(
+      name_keys, [target_names[i] for i in name_to_entity_idx], preserve_order
+    )
+    return [name_to_entity_idx[i] for i in matched], matched_names
+
   def find_joints_by_actuator_names(
     self,
     actuator_name_keys: str | Sequence[str],
+    preserve_order: bool = False,
   ) -> tuple[list[int], list[str]]:
-    # Collect all actuated joint names.
-    actuated_joint_names_set = set()
-    for act in self._actuators:
-      actuated_joint_names_set.update(act.target_names)
-
-    # Filter self.joint_names to only actuated joints, preserving natural order.
-    actuated_in_natural_order = [
-      name for name in self.joint_names if name in actuated_joint_names_set
-    ]
-
-    # Find joints matching the pattern within actuated joints.
-    _, matched_joint_names = self.find_joints(
-      actuator_name_keys, joint_subset=actuated_in_natural_order, preserve_order=False
+    """Find joints driven by joint transmission actuators."""
+    return self._find_transmission_by_actuator_name(
+      actuator_name_keys, TransmissionType.JOINT, self.joint_names, preserve_order
     )
-
-    # Map joint names back to entity-local indices (indices into self.joint_names).
-    name_to_entity_idx = {name: i for i, name in enumerate(self.joint_names)}
-    joint_ids = [name_to_entity_idx[name] for name in matched_joint_names]
-    return joint_ids, matched_joint_names
 
   def find_geoms(
     self,
@@ -596,6 +604,16 @@ class Entity:
       site_subset = self.site_names
     return resolve_matching_names(name_keys, site_subset, preserve_order)
 
+  def find_sites_by_actuator_names(
+    self,
+    actuator_name_keys: str | Sequence[str],
+    preserve_order: bool = False,
+  ) -> tuple[list[int], list[str]]:
+    """Find sites driven by site transmission actuators."""
+    return self._find_transmission_by_actuator_name(
+      actuator_name_keys, TransmissionType.SITE, self.site_names, preserve_order
+    )
+
   def find_tendons(
     self,
     name_keys: str | Sequence[str],
@@ -605,6 +623,16 @@ class Entity:
     if tendon_subset is None:
       tendon_subset = self.tendon_names
     return resolve_matching_names(name_keys, tendon_subset, preserve_order)
+
+  def find_tendons_by_actuator_names(
+    self,
+    actuator_name_keys: str | Sequence[str],
+    preserve_order: bool = False,
+  ) -> tuple[list[int], list[str]]:
+    """Find tendons driven by tendon transmission actuators."""
+    return self._find_transmission_by_actuator_name(
+      actuator_name_keys, TransmissionType.TENDON, self.tendon_names, preserve_order
+    )
 
   def find_cameras(
     self,
@@ -737,50 +765,29 @@ class Entity:
         device=device,
       )[None].repeat(nworld, 1)
 
-      # Joint limits.
-      joint_ids_list = [j.id for j in self._non_free_joints]
-      dof_limits = model.jnt_range[:, joint_ids_list]
-      default_joint_pos_limits = dof_limits.clone()
-      joint_pos_limits = default_joint_pos_limits.clone()
-
-      joint_pos_mean = (joint_pos_limits[..., 0] + joint_pos_limits[..., 1]) / 2
-      joint_pos_range = joint_pos_limits[..., 1] - joint_pos_limits[..., 0]
-
-      # Soft limits.
-      soft_limit_factor = (
-        self.cfg.articulation.soft_joint_pos_limit_factor
-        if self.cfg.articulation
-        else 1.0
-      )
-      soft_joint_pos_limits = torch.stack(
-        [
-          joint_pos_mean - 0.5 * joint_pos_range * soft_limit_factor,
-          joint_pos_mean + 0.5 * joint_pos_range * soft_limit_factor,
-        ],
-        dim=-1,
-      )
-
-      # Unlimited joints have jnt_range=[0,0] in MuJoCo, which makes all
-      # the computed limits [0,0]. Override to [-inf, inf] so downstream
-      # clamping becomes a no-op. (Can't do this before soft-limit math
-      # because inf - inf = NaN.)
-      unlimited = ~torch.tensor(
-        mj_model.jnt_limited[joint_ids_list], device=device, dtype=torch.bool
-      )
-      for limits in (joint_pos_limits, default_joint_pos_limits, soft_joint_pos_limits):
-        limits[:, unlimited, 0] = float("-inf")
-        limits[:, unlimited, 1] = float("inf")
     else:
       empty_shape = (nworld, 0)
       default_joint_pos = torch.empty(*empty_shape, dtype=torch.float, device=device)
       default_joint_vel = torch.empty(*empty_shape, dtype=torch.float, device=device)
-      default_joint_pos_limits = torch.empty(
-        *empty_shape, 2, dtype=torch.float, device=device
+
+    # Joint limits are read from the model on access, so they follow DR.
+    joint_ids_list = [j.id for j in self._non_free_joints]
+    joint_unlimited = ~torch.tensor(
+      mj_model.jnt_limited[joint_ids_list], device=device, dtype=torch.bool
+    )
+    soft_limit_factor = (
+      self.cfg.articulation.soft_joint_pos_limit_factor
+      if self.cfg.articulation
+      else 1.0
+    )
+    if self.is_articulated:
+      default_joint_pos_limits = torch.where(
+        joint_unlimited[:, None],
+        torch.tensor([-torch.inf, torch.inf], device=device),
+        model.jnt_range[:, joint_ids_list],
       )
-      joint_pos_limits = torch.empty(*empty_shape, 2, dtype=torch.float, device=device)
-      soft_joint_pos_limits = torch.empty(
-        *empty_shape, 2, dtype=torch.float, device=device
-      )
+    else:
+      default_joint_pos_limits = torch.empty(nworld, 0, 2, device=device)
 
     if self.is_actuated:
       joint_pos_target = torch.zeros(
@@ -796,6 +803,12 @@ class Entity:
       joint_pos_target = torch.empty(nworld, 0, dtype=torch.float, device=device)
       joint_vel_target = torch.empty(nworld, 0, dtype=torch.float, device=device)
       joint_effort_target = torch.empty(nworld, 0, dtype=torch.float, device=device)
+
+    # Orientation terms need a reference direction, so fall back to world -Z
+    # when gravity is zero.
+    gravity = mj_model.opt.gravity
+    gravity_norm = np.linalg.norm(gravity)
+    gravity_dir = gravity / gravity_norm if gravity_norm > 0 else (0.0, 0.0, -1.0)
 
     # Only allocate tendon targets if there are actuators using tendon transmission.
     if self.has_tendon_actuators:
@@ -841,9 +854,11 @@ class Entity:
       default_joint_pos=default_joint_pos,
       default_joint_vel=default_joint_vel,
       default_joint_pos_limits=default_joint_pos_limits,
-      joint_pos_limits=joint_pos_limits,
-      soft_joint_pos_limits=soft_joint_pos_limits,
-      gravity_vec_w=torch.tensor([0.0, 0.0, -1.0], device=device).repeat(nworld, 1),
+      joint_unlimited=joint_unlimited,
+      soft_joint_pos_limit_factor=soft_limit_factor,
+      gravity_vec_w=torch.tensor(gravity_dir, dtype=torch.float, device=device).repeat(
+        nworld, 1
+      ),
       forward_vec_b=torch.tensor([1.0, 0.0, 0.0], device=device).repeat(nworld, 1),
       is_fixed_base=self.is_fixed_base,
       is_articulated=self.is_articulated,
