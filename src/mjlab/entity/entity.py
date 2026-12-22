@@ -196,6 +196,15 @@ class Entity:
         "entry in SceneCfg.entities instead."
       )
 
+    ball_joints = [j for j in self._all_joints if j.type == mujoco.mjtJoint.mjJNT_BALL]
+    if ball_joints:
+      names = ", ".join(repr(j.name) for j in ball_joints)
+      raise ValueError(
+        f"Entity spec has ball joints ({names}), which mjlab does not support. Use "
+        "two or three hinge joints instead, or a fixed-length tendon for a linkage "
+        "rod. See https://kzakka.com/closing-the-loop/."
+      )
+
     if self._all_joints and self._all_joints[0].type == mujoco.mjtJoint.mjJNT_FREE:
       self._free_joint = self._all_joints[0]
       if not self._free_joint.name:

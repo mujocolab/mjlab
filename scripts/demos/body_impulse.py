@@ -1,6 +1,6 @@
 """Body impulse demo with force visualization.
 
-A cylinder hangs from a ball joint like a punching bag. Random impulses
+A cylinder hangs from two hinges like a punching bag. Random impulses
 swing it around while magenta arrows show the applied forces. Both native
 and Viser viewers render the arrows via ``apply_body_impulse``'s built-in
 debug visualization.
@@ -64,16 +64,18 @@ def create_pendulum_spec() -> mujoco.MjSpec:
   anchor.contype = 0
   anchor.conaffinity = 0
 
-  # Pendulum body. Ball joint pivot is at (0, 0, CEILING_Z).
+  # Pendulum body. The pivot is at (0, 0, CEILING_Z).
   bag_body = spec.worldbody.add_body()
   bag_body.name = "bag"
   bag_body.pos[:] = (0, 0, CEILING_Z)
 
-  joint = bag_body.add_joint()
-  joint.name = "bag_joint"
-  joint.type = mujoco.mjtJoint.mjJNT_BALL
-  joint.damping[:] = 3.0
-  joint.frictionloss = 0.5
+  for name, axis in (("bag_joint_x", (1, 0, 0)), ("bag_joint_y", (0, 1, 0))):
+    joint = bag_body.add_joint()
+    joint.name = name
+    joint.type = mujoco.mjtJoint.mjJNT_HINGE
+    joint.axis[:] = axis
+    joint.damping[:] = 3.0
+    joint.frictionloss = 0.5
 
   # Rope (visual only capsule from pivot to bag center).
   rope = bag_body.add_geom()

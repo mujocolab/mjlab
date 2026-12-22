@@ -47,6 +47,8 @@ Changed
   ``EntityData`` and the frame quaternions in ``RayCastData`` now come from these
   fields directly, so their sign can differ from before.
 - ``CommandTerm._update_metrics`` is now optional.
+- Entities with ball joints now raise an error at construction. Previously joint
+  indices after the ball joint were silently wrong :issue:`475`.
 - The G1 and Go1 velocity, G1 tracking and cartpole task variants now log to separate
   experiment directories, e.g. ``g1_velocity_flat`` and ``g1_velocity_rough``, so
   ``latest`` and ``--agent.resume`` no longer load another variant's checkpoint. Runs
