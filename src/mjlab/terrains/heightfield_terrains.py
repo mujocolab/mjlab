@@ -526,13 +526,17 @@ class HfRandomUniformTerrainCfg(SubTerrainCfg):
       userdata=normalized_elevation.flatten().astype(np.float32).tolist(),
     )
 
-    physical_heights = normalized_elevation * max_physical_height
+    # The hfield measures heights from its lowest cell, so offset the geom to align the
+    # zero-level of the noise with z=0.
+    hfield_z_offset = float(elevation_min) * self.vertical_scale
+
+    physical_heights = hfield_z_offset + normalized_elevation * max_physical_height
     material_name = color_by_height(spec, noise, unique_id, physical_heights)
 
     hfield_geom = body.add_geom(
       type=mujoco.mjtGeom.mjGEOM_HFIELD,
       hfieldname=field.name,
-      pos=[self.size[0] / 2, self.size[1] / 2, 0],
+      pos=[self.size[0] / 2, self.size[1] / 2, hfield_z_offset],
       material=material_name,
     )
 
@@ -543,7 +547,7 @@ class HfRandomUniformTerrainCfg(SubTerrainCfg):
       noise,
       self.vertical_scale,
       self.horizontal_scale,
-      0,
+      hfield_z_offset,
       self.flat_patch_sampling,
       rng,
     )

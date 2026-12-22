@@ -217,6 +217,10 @@ Fixed
 - ``distribution="gaussian"`` domain randomization now draws an independent value per
   environment. ``sample_gaussian`` ignored its ``size`` argument when ``mean``/``std``
   were tensors, so every environment received the same sample :issue:`1168`.
+- ``HfRandomUniformTerrainCfg`` now places the surface at the heights given by
+  ``noise_range``. Previously the lowest cell always sat at z=0, so a range such as
+  ``(-0.05, 0.05)`` raised the whole sub-terrain, border included, 5 cm above its
+  neighbors and its spawn origin.
 - ``FlatPatchSamplingCfg(patch_radius=0)`` no longer collapses every patch to the
   sub-terrain center. The edge-exclusion mask sliced ``arr[-0:]``, which is
   ``arr[0:]``, so it cleared the entire valid mask :issue:`1171`.
