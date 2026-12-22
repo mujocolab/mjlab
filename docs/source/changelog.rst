@@ -95,6 +95,8 @@ Fixed
   returns unbatched projections without an extra dimension.
 - YAM RGB and depth cube-lifting tasks now use separate experiment directories,
   ``yam_lift_cube_rgb`` and ``yam_lift_cube_depth``.
+- The RSL-RL wrapper no longer bootstraps through true terminations that
+  coincide with a time limit.
 - ``EntityData.gravity_vec_w`` now initializes from normalized model gravity, so
   orientation observations, rewards, and terminations respect tilted gravity
   :issue:`1318`.
