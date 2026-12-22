@@ -139,6 +139,8 @@ Fixed
   end of ``step()``, which made contact observations depend on whether another
   environment reset that step. The simulation now invalidates sensor caches
   whenever its data changes. Reported by @Chr0mium24 in :issue:`1309`.
+- Observation buffers accept tuples of environment IDs for partial resets
+  and lag assignments instead of raising an indexing error.
 - ``export-scene`` no longer deletes a non-empty ``--output-dir``. Pass
   ``--overwrite True`` to replace a previous export. Contribution by @saikishor.
 - ``upright`` now uses the root body when ``asset_cfg`` selects no bodies, instead
