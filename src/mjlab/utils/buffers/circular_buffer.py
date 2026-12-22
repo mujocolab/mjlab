@@ -76,6 +76,8 @@ from __future__ import annotations
 
 import torch
 
+from mjlab.utils.torch import fill_indexed
+
 
 class CircularBuffer:
   """Fixed-length circular buffer for batched tensor history.
@@ -178,12 +180,9 @@ class CircularBuffer:
     Args:
       batch_ids: Batch indices to reset, or None to reset all.
     """
-    ids: list[int] | torch.Tensor | slice = (
-      slice(None) if batch_ids is None else batch_ids
-    )
-    self._num_pushes[ids] = 0
+    fill_indexed(self._num_pushes, 0, batch_ids, 0)
     if self._buffer is not None:
-      self._buffer[:, ids] = 0.0
+      fill_indexed(self._buffer, 1, batch_ids, 0.0)
 
   def backfill(self, data: torch.Tensor, batch_ids: torch.Tensor) -> None:
     """Fill the given rows' entire history with one frame, without advancing time.
@@ -206,7 +205,7 @@ class CircularBuffer:
         (self._max_len, *data.shape), dtype=data.dtype, device=self._device
       )
     self._buffer[:, batch_ids] = data[batch_ids].unsqueeze(0)
-    self._num_pushes[batch_ids] = 1
+    fill_indexed(self._num_pushes, 0, batch_ids, 1)
 
   def append(self, data: torch.Tensor) -> None:
     """Append a new frame for all batch elements.

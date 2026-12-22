@@ -14,6 +14,7 @@ from mujoco_warp import SetConstGroup
 from prettytable import PrettyTable
 
 from mjlab.managers.manager_base import ManagerBase, ManagerTermBaseCfg
+from mjlab.utils.torch import fill_indexed
 
 if TYPE_CHECKING:
   from mjlab.envs import ManagerBasedRlEnv
@@ -343,10 +344,13 @@ class EventManager(ManagerBase):
         assert env_ids is not None, "reset events require concrete env_ids, got None"
         min_step_count = term_cfg.min_step_count_between_reset
         if min_step_count == 0:
-          self._reset_term_last_triggered_step_id[index][env_ids] = (
-            global_env_step_count
+          fill_indexed(
+            self._reset_term_last_triggered_step_id[index],
+            0,
+            env_ids,
+            global_env_step_count,
           )
-          self._reset_term_last_triggered_once[index][env_ids] = True
+          fill_indexed(self._reset_term_last_triggered_once[index], 0, env_ids, True)
           term_cfg.func(self._env, env_ids, **term_cfg.params)
           fired = True
         else:
@@ -360,9 +364,14 @@ class EventManager(ManagerBase):
           else:
             valid_env_ids = valid_trigger.nonzero().flatten()
           if len(valid_env_ids) > 0:
-            self._reset_term_last_triggered_once[index][valid_env_ids] = True
-            self._reset_term_last_triggered_step_id[index][valid_env_ids] = (
-              global_env_step_count
+            fill_indexed(
+              self._reset_term_last_triggered_once[index], 0, valid_env_ids, True
+            )
+            fill_indexed(
+              self._reset_term_last_triggered_step_id[index],
+              0,
+              valid_env_ids,
+              global_env_step_count,
             )
             term_cfg.func(self._env, valid_env_ids, **term_cfg.params)
             fired = True

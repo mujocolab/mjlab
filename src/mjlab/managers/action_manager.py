@@ -10,6 +10,7 @@ import torch
 from prettytable import PrettyTable
 
 from mjlab.managers.manager_base import ManagerBase, ManagerTermBase
+from mjlab.utils.torch import fill_indexed
 
 if TYPE_CHECKING:
   from mjlab.envs import ManagerBasedRlEnv
@@ -141,9 +142,9 @@ class ActionManager(ManagerBase):
     if env_ids is None:
       env_ids = slice(None)
     # Reset action history.
-    self._prev_action[env_ids] = 0.0
-    self._prev_prev_action[env_ids] = 0.0
-    self._action[env_ids] = 0.0
+    fill_indexed(self._prev_action, 0, env_ids, 0.0)
+    fill_indexed(self._prev_prev_action, 0, env_ids, 0.0)
+    fill_indexed(self._action, 0, env_ids, 0.0)
     # Reset action terms.
     for term in self._terms.values():
       term.reset(env_ids=env_ids)

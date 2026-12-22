@@ -43,6 +43,7 @@ from mjlab.utils import random as random_utils
 from mjlab.utils.logging import print_info
 from mjlab.utils.spaces import Box
 from mjlab.utils.spaces import Dict as DictSpace
+from mjlab.utils.torch import fill_indexed
 from mjlab.viewer.debug_visualizer import DebugVisualizer
 from mjlab.viewer.offscreen_renderer import OffscreenRenderer
 from mjlab.viewer.viewer_config import ViewerConfig
@@ -511,7 +512,7 @@ class ManagerBasedRlEnv:
     if self.cfg.auto_reset and len(reset_env_ids) > 0:
       command_dt = self._command_dt
       command_dt.fill_(self.step_dt)
-      command_dt[reset_env_ids] = 0.0
+      fill_indexed(command_dt, 0, reset_env_ids, 0.0)
       self.command_manager.compute(dt=command_dt)
     else:
       self.command_manager.compute(dt=self.step_dt)
@@ -522,7 +523,7 @@ class ManagerBasedRlEnv:
     if self.cfg.auto_reset and len(reset_env_ids) > 0:
       self.recorder_manager.record_post_reset(reset_env_ids)
     elif len(reset_env_ids) > 0:
-      self._manual_reset_pending[reset_env_ids] = True
+      fill_indexed(self._manual_reset_pending, 0, reset_env_ids, True)
 
     self.recorder_manager.record_post_step()
 
@@ -643,8 +644,8 @@ class ManagerBasedRlEnv:
     info = self.termination_manager.reset(env_ids)
     self.extras["log"].update(info)
     # reset the episode length buffer.
-    self.episode_length_buf[env_ids] = 0
-    self._manual_reset_pending[env_ids] = False
+    fill_indexed(self.episode_length_buf, 0, env_ids, 0)
+    fill_indexed(self._manual_reset_pending, 0, env_ids, False)
 
   def _store_terminal_observations(self, env_ids: torch.Tensor) -> None:
     """Store the pre-reset observation of ``env_ids`` in extras.

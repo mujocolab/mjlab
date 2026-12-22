@@ -10,6 +10,7 @@ import torch
 from prettytable import PrettyTable
 
 from mjlab.managers.manager_base import ManagerBase, ManagerTermBaseCfg
+from mjlab.utils.torch import fill_indexed
 
 if TYPE_CHECKING:
   from mjlab.envs.manager_based_rl_env import ManagerBasedRlEnv
@@ -133,7 +134,7 @@ class MetricsManager(ManagerBase):
       if reduce == "max":
         values = self._episode_max[key][env_ids]
         extras["Episode_Metrics/" + key] = torch.where(counts > 0, values, 0.0).mean()
-        self._episode_max[key][env_ids] = float("-inf")
+        fill_indexed(self._episode_max[key], 0, env_ids, float("-inf"))
 
       elif reduce == "last":
         values = self._step_values[env_ids, idx]
@@ -147,11 +148,11 @@ class MetricsManager(ManagerBase):
           self._episode_sums[key][env_ids] / safe_counts
         )
 
-      self._episode_sums[key][env_ids] = 0.0
-    self._step_count[env_ids] = 0
+      fill_indexed(self._episode_sums[key], 0, env_ids, 0.0)
+    fill_indexed(self._step_count, 0, env_ids, 0)
 
     for buf in self._substep_accum:
-      buf[env_ids] = 0.0
+      fill_indexed(buf, 0, env_ids, 0.0)
 
     for term_cfg in self._class_term_cfgs:
       term_cfg.func.reset(env_ids=env_ids)
