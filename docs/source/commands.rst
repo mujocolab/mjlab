@@ -99,11 +99,11 @@ Writing custom command terms
 
 A custom command term is a class inheriting from ``CommandTerm`` paired
 with a configuration dataclass inheriting from ``CommandTermCfg``. The
-term must implement four methods: ``_resample_command(env_ids)`` to
-sample new goals, ``_update_command(env_ids)`` for per-step updates,
-``_update_metrics()`` for logging, and a ``command`` property returning
-the current goal tensor. The base class manages the resampling timer
-and reset logic automatically.
+term must implement ``_resample_command(env_ids)`` to sample new goals,
+``_update_command(env_ids)`` for per-step updates, and a ``command``
+property returning the current goal tensor. Terms that log metrics also
+override ``_update_metrics()``. The base class manages the resampling
+timer and reset logic automatically.
 
 ``_update_command`` is called in two situations. On every environment
 step it receives ``env_ids=None``, meaning update all environments.

@@ -16,6 +16,7 @@ from mjlab.utils.lab_api.math import (
   quat_from_matrix,
   quat_slerp,
   sample_gaussian,
+  wrap_to_pi,
 )
 
 
@@ -131,11 +132,18 @@ def test_quat_conversions_roundtrip(device):
   torch.testing.assert_close(dots, torch.ones_like(dots), atol=1e-5, rtol=1e-5)
 
 
-def test_quat_slerp_shortest_path_preserves_inputs(device):
+def test_wrap_to_pi_keeps_sign_at_odd_multiples_of_pi(device):
+  angles = torch.tensor([-3 * math.pi, math.pi, 0.5], device=device)
+  expected = torch.tensor([-math.pi, math.pi, 0.5], device=device)
+  torch.testing.assert_close(wrap_to_pi(angles), expected)
+
+
+@pytest.mark.parametrize("sign", [-1.0, 1.0])
+def test_quat_slerp_shortest_path_preserves_inputs(device, sign):
   """Taking the shortest path must not write to the inputs, which may be leaves."""
   q1 = torch.tensor([1.0, 0.0, 0.0, 0.0], device=device, requires_grad=True)
   q2 = torch.tensor(
-    [-0.5, 0.0, 0.0, -math.sqrt(3) / 2], device=device, requires_grad=True
+    [sign * 0.5, 0.0, 0.0, sign * math.sqrt(3) / 2], device=device, requires_grad=True
   )
   original_q2 = q2.detach().clone()
 

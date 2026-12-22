@@ -36,7 +36,10 @@ def list_to_csv_str(
 def _get_joint_pd_gains(
   env: ManagerBasedRlEnv, robot: Entity
 ) -> dict[str, tuple[float, float]]:
-  """Map each actuated joint to its nominal (kp, kd)."""
+  """Map each joint driven by a configured actuator to its nominal (kp, kd).
+
+  Only meaningful for position and PD actuators.
+  """
   model = env.sim.mj_model
   gains: dict[str, tuple[float, float]] = {}
   for act in robot.actuators:

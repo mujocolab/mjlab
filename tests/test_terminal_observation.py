@@ -13,6 +13,7 @@ from mjlab.envs import ManagerBasedRlEnv
 from mjlab.managers.termination_manager import TerminationTermCfg
 from mjlab.tasks.cartpole.cartpole_env_cfg import cartpole_balance_env_cfg
 from mjlab.tasks.velocity.config.go1.env_cfgs import unitree_go1_flat_env_cfg
+from mjlab.utils.noise import UniformNoiseCfg
 
 
 @pytest.fixture(scope="module")
@@ -51,7 +52,10 @@ def _make_cfg(
   cfg.scene.num_envs = num_envs
   cfg.auto_reset = auto_reset
   cfg.capture_terminal_observations = capture
-  cfg.observations["actor"].enable_corruption = corruption
+  if corruption:
+    cfg.observations["actor"].enable_corruption = True
+    for term in cfg.observations["actor"].terms.values():
+      term.noise = UniformNoiseCfg(n_min=-0.1, n_max=0.1)
   if history > 0:
     for group in cfg.observations.values():
       group.history_length = history

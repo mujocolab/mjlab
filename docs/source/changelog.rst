@@ -46,6 +46,7 @@ Changed
   ``geom_xquat`` and ``site_xquat`` instead. Geom and site quaternions in
   ``EntityData`` and the frame quaternions in ``RayCastData`` now come from these
   fields directly, so their sign can differ from before.
+- ``CommandTerm._update_metrics`` is now optional.
 - Removed ``solmix`` from ``GeomCfg`` and ``CollisionCfg``. MuJoCo 4.1 removed the
   per-geom ``solmix`` attribute.
 - ``demo`` downloads its checkpoint and motion from a GitHub release instead of
@@ -174,7 +175,7 @@ Fixed
   at the control margin (``value_at_margin=0``) instead of 0.1.
 - ONNX policy metadata now exports the real ``joint_stiffness`` and ``joint_damping`` for
   ``BuiltinPdActuator``, ``IdealPdActuator``, ``DcMotorActuator`` and
-  ``LearnedMlpActuator``.
+  ``LearnedMlpActuator``, and only for joints driven by a configured actuator.
 - Partial environment resets now preserve untouched environments' actuator delay
   histories, lag schedules, and control outputs in both explicit and automatic
   resets :issue:`1216`.

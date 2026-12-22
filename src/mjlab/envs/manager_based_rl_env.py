@@ -167,10 +167,10 @@ class ManagerBasedRlEnvCfg:
   Delay and history are applied, but noise is not. Terms that depend on commands use
   the command from the previous control step.
 
-  Observation terms are evaluated one extra time on these steps, for all envs. Terms
-  that keep state across calls or draw random numbers will advance twice, so avoid
-  combining them with this flag. Has no effect when ``auto_reset=False``, where the
-  returned observation is already terminal.
+  These steps run one extra ``forward()`` and ``sense()``, and evaluate observation
+  terms one extra time for all envs. Terms that keep state across calls or draw
+  random numbers will advance twice, so avoid combining them with this flag. Has no
+  effect when ``auto_reset=False``, where the returned observation is already terminal.
   """
 
   scale_rewards_by_dt: bool = True

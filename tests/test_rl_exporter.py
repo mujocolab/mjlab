@@ -230,13 +230,13 @@ def test_get_base_metadata_skips_non_actuated_joints(device):
   assert "joint1" in joint_names_meta
   assert "joint2" in joint_names_meta
 
-  # Stiffness/damping are only defined for actuated joints, in natural joint order.
+  # Stiffness/damping are only defined for joints driven by an actuator (joint2).
   stiffness_meta = metadata["joint_stiffness"]
   damping_meta = metadata["joint_damping"]
   assert isinstance(stiffness_meta, list)
   assert isinstance(damping_meta, list)
-  assert len(stiffness_meta) == len(robot.spec.actuators)
-  assert len(damping_meta) == len(robot.spec.actuators)
+  assert len(stiffness_meta) == 1
+  assert len(damping_meta) == 1
 
   observation_names = metadata["observation_names"]
   assert isinstance(observation_names, list)

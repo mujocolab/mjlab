@@ -43,18 +43,25 @@ def test_motion_loader_keeps_last_frame(
   assert loader.motion_dof_poss[-1].item() == pytest.approx(last_input_frame, abs=1e-4)
 
 
-def test_motion_loader_two_frames_have_angular_velocities(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("input_frames", "output_fps"), [(2, 30), (3, 15)])
+def test_motion_loader_two_frames_have_angular_velocities(
+  tmp_path: Path, input_frames: int, output_fps: int
+) -> None:
   angular_speed = 1.5
-  rows = np.zeros((2, 8))
-  angles = angular_speed * np.arange(2) / 30
+  rows = np.zeros((input_frames, 8))
+  angles = angular_speed * np.arange(input_frames) / 30
   rows[:, 5] = np.sin(angles / 2)
   rows[:, 6] = np.cos(angles / 2)
   csv_path = tmp_path / "motion.csv"
   np.savetxt(csv_path, rows, delimiter=",")
 
   loader = MotionLoader(
-    motion_file=str(csv_path), input_fps=30, output_fps=30, device="cpu"
+    motion_file=str(csv_path), input_fps=30, output_fps=output_fps, device="cpu"
   )
 
-  expected = torch.tensor([[0.0, 0.0, angular_speed]]).repeat(2, 1)
-  torch.testing.assert_close(loader.motion_base_ang_vels, expected)
+  assert loader.output_frames == 2
+  expected = torch.tensor([[0.0, 0.0, angular_speed]])
+  for frame in range(2):
+    state, reset = loader.get_next_state()
+    torch.testing.assert_close(state[3], expected)
+    assert reset == (frame == 1)
