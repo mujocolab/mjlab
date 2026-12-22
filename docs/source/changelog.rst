@@ -107,6 +107,8 @@ Changed
 Fixed
 ^^^^^
 
+- Spatial-softmax camera encoders avoid positive overflow at low temperatures
+  and reject non-positive or non-finite temperatures.
 - Joint actions now respect ``BaseActionCfg.preserve_order``.
 - Actions now only select targets driven by an actuator of their transmission type.
 - ``project_points()`` now keeps the leading dimension for a batch of one and
