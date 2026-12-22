@@ -1,5 +1,8 @@
 """Shared utilities for ONNX policy export across RL tasks."""
 
+from itertools import cycle
+
+import mujoco
 import onnx
 import torch
 
@@ -38,7 +41,7 @@ def _get_joint_pd_gains(
 ) -> dict[str, tuple[float, float]]:
   """Map each joint driven by a configured actuator to its nominal (kp, kd).
 
-  Only meaningful for position and PD actuators.
+  Gains are zero where the actuator has no such feedback, e.g. for motors.
   """
   model = env.sim.mj_model
   gains: dict[str, tuple[float, float]] = {}
@@ -48,16 +51,21 @@ def _get_joint_pd_gains(
     if isinstance(act, IdealPdActuator):
       # These drive a plain <motor> and keep their gains in torch.
       assert act.default_stiffness is not None and act.default_damping is not None
-      kp = act.default_stiffness[0].tolist()
-      kd = act.default_damping[0].tolist()
-    else:
-      # BuiltinPd has two elements per joint, laid out as [pos..., vel...]. For the
-      # others both slices are the same elements.
-      ctrl_ids = act.global_ctrl_ids.tolist()
-      n = len(act.target_names)
-      kp = model.actuator_gainprm[ctrl_ids[:n], 0].tolist()
-      kd = (-model.actuator_biasprm[ctrl_ids[-n:], 2]).tolist()
-    gains.update(zip(act.target_names, zip(kp, kd, strict=True), strict=True))
+      kps = act.default_stiffness[0].tolist()
+      kds = act.default_damping[0].tolist()
+      gains.update(zip(act.target_names, zip(kps, kds, strict=True), strict=True))
+      continue
+    # Sum over elements, since BuiltinPd has a position and a velocity element per
+    # joint (ctrl_ids is laid out as [pos..., vel...]).
+    for ctrl_id, name in zip(act.global_ctrl_ids.tolist(), cycle(act.target_names)):
+      kp, kd = gains.get(name, (0.0, 0.0))
+      if model.actuator_biastype[ctrl_id] == mujoco.mjtBias.mjBIAS_AFFINE:
+        kp -= float(model.actuator_biasprm[ctrl_id, 1])
+        kd -= float(model.actuator_biasprm[ctrl_id, 2])
+      elif model.actuator_biastype[ctrl_id] == mujoco.mjtBias.mjBIAS_DCMOTOR:
+        kp += float(model.actuator_gainprm[ctrl_id, 4])
+        kd += float(model.actuator_gainprm[ctrl_id, 6])
+      gains[name] = (kp, kd)
   return gains
 
 

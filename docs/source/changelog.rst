@@ -173,9 +173,9 @@ Fixed
   failed to load.
 - The cartpole ``small_control`` reward term now matches dm_control, which reaches 0
   at the control margin (``value_at_margin=0``) instead of 0.1.
-- ONNX policy metadata now exports the real ``joint_stiffness`` and ``joint_damping`` for
-  ``BuiltinPdActuator``, ``IdealPdActuator``, ``DcMotorActuator`` and
-  ``LearnedMlpActuator``, and only for joints driven by a configured actuator.
+- ONNX policy metadata now exports the real ``joint_stiffness`` and ``joint_damping``
+  for every actuator type, with zeros where there is no such gain, and only for joints
+  driven by a configured actuator.
 - Partial environment resets now preserve untouched environments' actuator delay
   histories, lag schedules, and control outputs in both explicit and automatic
   resets :issue:`1216`.

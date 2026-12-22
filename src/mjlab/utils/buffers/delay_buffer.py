@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-
 import torch
 
 from mjlab.utils.buffers import CircularBuffer
@@ -189,7 +187,7 @@ class DelayBuffer:
   def set_lags(
     self,
     lags: torch.Tensor,
-    batch_ids: Sequence[int] | torch.Tensor | slice | None = None,
+    batch_ids: list[int] | torch.Tensor | slice | None = None,
   ) -> None:
     """Set lag values for specified environments.
 
@@ -201,9 +199,7 @@ class DelayBuffer:
     self._current_lags[idx] = lags.clamp(self.min_lag, self.max_lag)
     self._needs_lag[idx] = False
 
-  def reset(
-    self, batch_ids: Sequence[int] | torch.Tensor | slice | None = None
-  ) -> None:
+  def reset(self, batch_ids: list[int] | torch.Tensor | slice | None = None) -> None:
     """Reset specified environments to initial state.
 
     Args:

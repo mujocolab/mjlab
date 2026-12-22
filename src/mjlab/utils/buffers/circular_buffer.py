@@ -74,8 +74,6 @@ Key insight:
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-
 import torch
 
 
@@ -174,13 +172,13 @@ class CircularBuffer:
     buf = self._buffer.index_select(0, idx)  # (max_len, batch, ...)
     return buf.transpose(0, 1)  # (batch, max_len, ...)
 
-  def reset(self, batch_ids: Sequence[int] | torch.Tensor | None = None) -> None:
+  def reset(self, batch_ids: list[int] | torch.Tensor | None = None) -> None:
     """Zero out values and counters for specified batch rows.
 
     Args:
       batch_ids: Batch indices to reset, or None to reset all.
     """
-    ids: Sequence[int] | torch.Tensor | slice = (
+    ids: list[int] | torch.Tensor | slice = (
       slice(None) if batch_ids is None else batch_ids
     )
     self._num_pushes[ids] = 0
