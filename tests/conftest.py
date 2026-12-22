@@ -132,7 +132,9 @@ def make_scene_and_sim(
   if sim_cfg is None:
     sim_cfg = SimulationCfg(njmax=20)
   sim = Simulation(num_envs=num_envs, cfg=sim_cfg, model=model, device=device)
-  scene.initialize(sim.mj_model, sim.model, sim.data)
+  scene.initialize(
+    sim.mj_model, sim.model, sim.data, render_backend=sim_cfg.render_backend
+  )
   if scene.sensor_context is not None:
     sim.set_sensor_context(scene.sensor_context)
   return scene, sim

@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import math
+import warnings
 
+import mujoco
 import pytest
 import torch
 from conftest import get_test_device, make_scene_and_sim
 
+from mjlab.entity import EntityCfg
 from mjlab.envs.mdp.observations import height_scan
+from mjlab.scene import Scene, SceneCfg
 from mjlab.sensor import (
   GridPatternCfg,
   ObjRef,
@@ -18,7 +22,9 @@ from mjlab.sensor import (
   RingPatternCfg,
 )
 from mjlab.sensor.raycast_sensor import _geom_groups_to_vec6
-from mjlab.sim import MujocoCfg, SimulationCfg
+from mjlab.sensor.sensor_context import _optix_cell_extent
+from mjlab.sim import MujocoCfg, Simulation, SimulationCfg
+from mjlab.terrains import TerrainEntityCfg
 from mjlab.utils.lab_api.math import quat_from_euler_xyz
 
 
@@ -57,6 +63,93 @@ def test_basic_raycast_hit_detection(robot_with_floor_xml, device):
 
   # Distance should be approximately 2m (body at z=2, floor at z=0).
   assert torch.allclose(data.distances, torch.full_like(data.distances, 2.0), atol=0.1)
+
+
+def test_optix_backend_matches_warp(robot_with_floor_xml, device):
+  """render_backend="optix" gives the same hits as warp."""
+  raycast_cfg = RayCastSensorCfg(
+    name="terrain_scan",
+    frame=ObjRef(type="body", name="base", entity="robot"),
+    pattern=GridPatternCfg(
+      size=(0.5, 0.5), resolution=0.25, direction=(0.0, 0.0, -1.0)
+    ),
+    max_distance=10.0,
+  )
+  sim_cfg = SimulationCfg(njmax=20, render_backend="optix")
+  with warnings.catch_warnings():
+    warnings.simplefilter("ignore", UserWarning)  # Fallback warning without OptiX.
+    scene, sim = make_scene_and_sim(
+      device, robot_with_floor_xml, sensors=(raycast_cfg,), sim_cfg=sim_cfg
+    )
+  assert scene.sensor_context is not None
+  rc = scene.sensor_context.render_context
+  if rc.backend != "optix":
+    pytest.skip("OptiX is unavailable on this machine")
+  assert sim.sense_graph is None
+  sim.step()
+  sim.sense()
+  distances = scene["terrain_scan"].data.distances
+  assert torch.allclose(distances, torch.full_like(distances, 2.0), atol=0.1)
+
+
+def test_optix_cell_covers_spread_out_envs():
+  """The cell holds every env, and the clipping planes and model are preserved."""
+  model = mujoco.MjModel.from_xml_string(
+    "<mujoco><worldbody><geom size='.1' pos='3 0 0'/></worldbody></mujoco>"
+  )
+  before = (model.stat.extent, model.vis.map.znear, model.vis.map.zfar)
+  with _optix_cell_extent(model, torch.tensor([[0.0, 0.0, 0.0], [-50.0, 9.0, 0.0]])):
+    assert 4.0 * model.stat.extent >= 53.1
+    for name, value in (("znear", before[1]), ("zfar", before[2])):
+      clip = getattr(model.vis.map, name) * model.stat.extent
+      assert clip == pytest.approx(value * before[0], rel=1e-5)
+  assert (model.stat.extent, model.vis.map.znear, model.vis.map.zfar) == before
+
+
+def test_optix_sees_geoms_in_spread_out_envs(device):
+  """OptiX hits geoms in envs placed far from the world origin."""
+  body = (
+    "<mujoco><worldbody><body name='base' pos='{}'><freejoint/>{}</body>"
+    "</worldbody></mujoco>"
+  )
+  xmls = {
+    "base": body.format("0 0 2", "<geom size='.1'/>"),
+    "platform": body.format("0 0 .5", "<geom type='box' size='1 1 .5'/>"),
+  }
+  parts = {
+    name: EntityCfg(spec_fn=lambda xml=xml: mujoco.MjSpec.from_string(xml))
+    for name, xml in xmls.items()
+  }
+  sensor = RayCastSensorCfg(
+    name="scan",
+    frame=ObjRef(type="body", name="base", entity="base"),
+    pattern=GridPatternCfg(size=(0.5, 0.5), resolution=0.25),
+    max_distance=10.0,
+  )
+  cfg = SceneCfg(
+    num_envs=4,
+    env_spacing=40.0,
+    terrain=TerrainEntityCfg(terrain_type="plane"),
+    entities=parts,
+    sensors=(sensor,),
+    extent=1.0,
+  )
+  scene = Scene(cfg, device)
+  sim_cfg = SimulationCfg(njmax=40, render_backend="optix")
+  sim = Simulation(num_envs=4, cfg=sim_cfg, model=scene.compile(), device=device)
+  with warnings.catch_warnings():
+    warnings.simplefilter("ignore", UserWarning)  # Fallback warning without OptiX.
+    scene.initialize(sim.mj_model, sim.model, sim.data, render_backend="optix")
+  assert scene.sensor_context is not None
+  if scene.sensor_context.render_context.backend != "optix":
+    pytest.skip("OptiX is unavailable on this machine")
+  sim.set_sensor_context(scene.sensor_context)
+  sim.data.qpos[:, 0:2] += scene.env_origins[:, :2]
+  sim.data.qpos[:, 7:9] += scene.env_origins[:, :2]
+  sim.forward()
+  sim.sense()
+  distances = scene["scan"].data.distances
+  assert torch.allclose(distances, torch.ones_like(distances), atol=1e-3)
 
 
 def test_raycast_normals_point_up(robot_with_floor_xml, device):
