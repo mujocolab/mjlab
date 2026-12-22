@@ -47,6 +47,10 @@ Changed
   ``EntityData`` and the frame quaternions in ``RayCastData`` now come from these
   fields directly, so their sign can differ from before.
 - ``CommandTerm._update_metrics`` is now optional.
+- The G1 and Go1 velocity, G1 tracking and cartpole task variants now log to separate
+  experiment directories, e.g. ``g1_velocity_flat`` and ``g1_velocity_rough``, so
+  ``latest`` and ``--agent.resume`` no longer load another variant's checkpoint. Runs
+  under the old names need an explicit checkpoint path or a renamed directory.
 - Removed ``solmix`` from ``GeomCfg`` and ``CollisionCfg``. MuJoCo 4.1 removed the
   per-geom ``solmix`` attribute.
 - ``demo`` downloads its checkpoint and motion from a GitHub release instead of

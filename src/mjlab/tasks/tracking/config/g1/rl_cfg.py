@@ -7,7 +7,9 @@ from mjlab.rl import (
 )
 
 
-def unitree_g1_tracking_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
+def unitree_g1_tracking_ppo_runner_cfg(
+  has_state_estimation: bool = True,
+) -> RslRlOnPolicyRunnerCfg:
   """Create RL runner configuration for Unitree G1 tracking task."""
   return RslRlOnPolicyRunnerCfg(
     actor=RslRlModelCfg(
@@ -39,7 +41,9 @@ def unitree_g1_tracking_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
       desired_kl=0.01,
       max_grad_norm=1.0,
     ),
-    experiment_name="g1_tracking",
+    experiment_name=(
+      "g1_tracking" if has_state_estimation else "g1_tracking_no_state_estimation"
+    ),
     save_interval=500,
     num_steps_per_env=24,
     max_iterations=30_000,
