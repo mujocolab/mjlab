@@ -598,6 +598,12 @@ and site orientations as quaternions only, so <code class="docutils literal notr
 <code class="docutils literal notranslate"><span class="pre">EntityData</span></code> and the frame quaternions in <code class="docutils literal notranslate"><span class="pre">RayCastData</span></code> now come from these
 fields directly, so their sign can differ from before.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">CommandTerm._update_metrics</span></code> is now optional.</p></li>
+<li><p>Entities with ball joints now raise an error at construction. Previously joint
+indices after the ball joint were silently wrong <a class="extlink-issue reference external" href="https://github.com/mujocolab/mjlab/issues/475">#475</a>.</p></li>
+<li><p>The G1 and Go1 velocity, G1 tracking and cartpole task variants now log to separate
+experiment directories, e.g. <code class="docutils literal notranslate"><span class="pre">g1_velocity_flat</span></code> and <code class="docutils literal notranslate"><span class="pre">g1_velocity_rough</span></code>, so
+<code class="docutils literal notranslate"><span class="pre">latest</span></code> and <code class="docutils literal notranslate"><span class="pre">--agent.resume</span></code> no longer load another variant’s checkpoint. Runs
+under the old names need an explicit checkpoint path or a renamed directory.</p></li>
 <li><p>Removed <code class="docutils literal notranslate"><span class="pre">solmix</span></code> from <code class="docutils literal notranslate"><span class="pre">GeomCfg</span></code> and <code class="docutils literal notranslate"><span class="pre">CollisionCfg</span></code>. MuJoCo 4.1 removed the
 per-geom <code class="docutils literal notranslate"><span class="pre">solmix</span></code> attribute.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">demo</span></code> downloads its checkpoint and motion from a GitHub release instead of
@@ -738,6 +744,9 @@ requested and preserves small nonzero rotations along the path.</p></li>
 so a recording no longer restarts mid-episode and overwrites the video.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">VariantEntityCfg</span></code> now builds convex hulls for every variant’s collision meshes, not
 only the first variant’s <a class="extlink-issue reference external" href="https://github.com/mujocolab/mjlab/issues/1399">#1399</a>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">dr.pd_gains</span></code> and <code class="docutils literal notranslate"><span class="pre">dr.effort_limits</span></code> now randomize the actuators selected by
+<code class="docutils literal notranslate"><span class="pre">actuator_names</span></code>. Previously they could randomize others or raise an <code class="docutils literal notranslate"><span class="pre">IndexError</span></code>.
+Reported by &#64;Hadrien-Cornier.</p></li>
 <li><p>String-keyed <code class="docutils literal notranslate"><span class="pre">dr.geom_size</span></code> and isotropic <code class="docutils literal notranslate"><span class="pre">dr.pair_friction</span></code> ranges now
 post-process only the matched geoms and pairs, not the whole <code class="docutils literal notranslate"><span class="pre">asset_cfg</span></code> selection.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">joint_pos=None</span></code> now reads an entity’s own slots of the scene keyframe as float32.
@@ -1381,9 +1390,9 @@ damping (<code class="docutils literal notranslate"><span class="pre">f</span> <
 used by position and velocity actuators. Maps to <code class="docutils literal notranslate"><span class="pre">&lt;joint</span> <span class="pre">damping&gt;</span></code> for
 JOINT transmission and <code class="docutils literal notranslate"><span class="pre">&lt;tendon</span> <span class="pre">damping&gt;</span></code> for TENDON transmission.
 Defaults to <code class="docutils literal notranslate"><span class="pre">None</span></code> (preserves the XML value).</p></li>
-<li><p>Added <code class="xref py py-class docutils literal notranslate"><span class="pre">RecorderManager</span></code> for logging observations,
+<li><p>Added <a class="reference internal" href="api/managers.html#mjlab.managers.RecorderManager" title="mjlab.managers.RecorderManager"><code class="xref py py-class docutils literal notranslate"><span class="pre">RecorderManager</span></code></a> for logging observations,
 actions, or arbitrary environment data during rollouts. Implement a
-<code class="xref py py-class docutils literal notranslate"><span class="pre">RecorderTerm</span></code> subclass and register it in the
+<a class="reference internal" href="api/managers.html#mjlab.managers.RecorderTerm" title="mjlab.managers.RecorderTerm"><code class="xref py py-class docutils literal notranslate"><span class="pre">RecorderTerm</span></code></a> subclass and register it in the
 <code class="docutils literal notranslate"><span class="pre">recorders</span></code> dict on <code class="docutils literal notranslate"><span class="pre">ManagerBasedRlEnvCfg</span></code>. The manager provides
 <code class="docutils literal notranslate"><span class="pre">record_pre_reset</span></code>, <code class="docutils literal notranslate"><span class="pre">record_post_reset</span></code>, and <code class="docutils literal notranslate"><span class="pre">record_post_step</span></code>
 lifecycle hooks with no opinion on how data is stored.</p></li>
