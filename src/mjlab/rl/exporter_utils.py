@@ -4,6 +4,7 @@ import onnx
 import torch
 
 from mjlab.actuator import IdealPdActuator
+from mjlab.actuator.actuator import TransmissionType
 from mjlab.entity import Entity
 from mjlab.envs import ManagerBasedRlEnv
 from mjlab.envs.mdp.actions import JointPositionAction
@@ -32,6 +33,31 @@ def list_to_csv_str(
   return delimiter.join(format_entry(x) for x in arr)
 
 
+def _get_joint_pd_gains(
+  env: ManagerBasedRlEnv, robot: Entity
+) -> dict[str, tuple[float, float]]:
+  """Map each actuated joint to its nominal (kp, kd)."""
+  model = env.sim.mj_model
+  gains: dict[str, tuple[float, float]] = {}
+  for act in robot.actuators:
+    if act.transmission_type != TransmissionType.JOINT:
+      continue
+    if isinstance(act, IdealPdActuator):
+      # These drive a plain <motor> and keep their gains in torch.
+      assert act.default_stiffness is not None and act.default_damping is not None
+      kp = act.default_stiffness[0].tolist()
+      kd = act.default_damping[0].tolist()
+    else:
+      # BuiltinPd has two elements per joint, laid out as [pos..., vel...]. For the
+      # others both slices are the same elements.
+      ctrl_ids = act.global_ctrl_ids.tolist()
+      n = len(act.target_names)
+      kp = model.actuator_gainprm[ctrl_ids[:n], 0].tolist()
+      kd = (-model.actuator_biasprm[ctrl_ids[-n:], 2]).tolist()
+    gains.update(zip(act.target_names, zip(kp, kd, strict=True), strict=True))
+  return gains
+
+
 def get_base_metadata(
   env: ManagerBasedRlEnv, run_path: str
 ) -> dict[str, list | str | float]:
@@ -47,37 +73,9 @@ def get_base_metadata(
   robot: Entity = env.scene["robot"]
   joint_action = env.action_manager.get_term("joint_pos")
   assert isinstance(joint_action, JointPositionAction)
-  # Build mapping from joint name to actuator ID for natural joint order.
-  # Each spec actuator controls exactly one joint (via its target field).
-  joint_name_to_ctrl_id = {}
-  for actuator in robot.spec.actuators:
-    joint_name = actuator.target.split("/")[-1]
-    joint_name_to_ctrl_id[joint_name] = actuator.id
-  # Get actuator IDs in natural joint order (same order as robot.joint_names).
-  ctrl_ids_natural = [
-    joint_name_to_ctrl_id[jname]
-    for jname in robot.joint_names  # global joint order
-    if jname in joint_name_to_ctrl_id  # skip non-actuated joints
-  ]
-  joint_stiffness = env.sim.mj_model.actuator_gainprm[ctrl_ids_natural, 0]
-  joint_damping = -env.sim.mj_model.actuator_biasprm[ctrl_ids_natural, 2]
-  # IdealPd and its DC-motor/learned subclasses drive a plain <motor> and keep
-  # kp/kd in torch, so gainprm/biasprm above do not hold their gains.
-  actuated_names = [
-    jname for jname in robot.joint_names if jname in joint_name_to_ctrl_id
-  ]
-  for act in robot.actuators:
-    if isinstance(act, IdealPdActuator):
-      assert act.default_stiffness is not None and act.default_damping is not None
-      for name, kp, kd in zip(
-        act.target_names,
-        act.default_stiffness[0].tolist(),
-        act.default_damping[0].tolist(),
-        strict=True,
-      ):
-        if name in actuated_names:
-          i = actuated_names.index(name)
-          joint_stiffness[i], joint_damping[i] = kp, kd
+  joint_gains = _get_joint_pd_gains(env, robot)
+  # Actuated joints in natural order (same order as robot.joint_names).
+  gains = [joint_gains[name] for name in robot.joint_names if name in joint_gains]
   observation_term_scale: list = []
   observation_term_flatten_history_dim: list = []
   observation_term_history_length: list = []
@@ -108,8 +106,8 @@ def get_base_metadata(
   return {
     "run_path": run_path,
     "joint_names": list(robot.joint_names),
-    "joint_stiffness": joint_stiffness.tolist(),
-    "joint_damping": joint_damping.tolist(),
+    "joint_stiffness": [kp for kp, _ in gains],
+    "joint_damping": [kd for _, kd in gains],
     "default_joint_pos": robot.data.default_joint_pos[0].cpu().tolist(),
     "command_names": list(env.command_manager.active_terms),
     "observation_names": observation_names,

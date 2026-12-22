@@ -62,10 +62,6 @@ class UniformVelocityCommand(CommandTerm):
   def command(self) -> torch.Tensor:
     return self.vel_command_b
 
-  def _update_metrics(self) -> None:
-    # The metrics are running sums, accumulated in compute() for its env_ids.
-    pass
-
   def _accumulate_metrics(self, env_ids: torch.Tensor | None) -> None:
     max_command_time = self.cfg.resampling_time_range[1]
     max_command_step = max_command_time / self._env.step_dt

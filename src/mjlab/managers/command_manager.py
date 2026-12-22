@@ -155,10 +155,12 @@ class CommandTerm(ManagerTermBase):
       self._resample_command(env_ids)
       self.command_counter[env_ids] += 1
 
-  @abc.abstractmethod
   def _update_metrics(self) -> None:
-    """Update the metrics based on the current state."""
-    raise NotImplementedError
+    """Update the metrics based on the current state. Override if needed.
+
+    Runs for all envs on every compute(), including partial resets, so assign
+    metrics here rather than accumulating them.
+    """
 
   @abc.abstractmethod
   def _resample_command(self, env_ids: torch.Tensor) -> None:

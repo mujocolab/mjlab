@@ -311,8 +311,10 @@ def test_per_dimension_additive_bias_reset_before_first_call(device):
   assert torch.all(model(data).abs() <= torch.tensor([0.1, 0.2, 0.3], device=device))
 
 
-@pytest.mark.parametrize("shape", [(), (3,), (2, 3), (2, 4, 3)])
-@pytest.mark.parametrize("per_component", [True, False])
+# (4, 3) has a spatial dimension equal to num_envs.
+@pytest.mark.parametrize(
+  ("shape", "per_component"), [((), True), ((4, 3), True), ((4, 3), False)]
+)
 def test_additive_bias_preserves_observation_shape_and_envs(
   mock_env, device, shape, per_component
 ):

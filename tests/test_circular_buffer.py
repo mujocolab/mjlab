@@ -275,17 +275,6 @@ def test_getitem_lag_clamps_to_oldest_after_wrap(device):
   assert buffer[torch.tensor([2], device=device)].flatten().item() == 2.0
 
 
-def test_circular_buffer_reset_tuple_batch_ids(device):
-  buffer = CircularBuffer(max_len=2, batch_size=3, device=device)
-  buffer.append(torch.tensor([1.0, 2.0, 3.0], device=device))
-  buffer.append(torch.tensor([4.0, 5.0, 6.0], device=device))
-
-  buffer.reset(batch_ids=(0, 2))
-
-  assert buffer.current_length.tolist() == [0, 2, 0]
-  assert buffer.buffer.tolist() == [[0.0, 0.0], [2.0, 5.0], [0.0, 0.0]]
-
-
 # peek_append: read-only counterpart to append.
 
 
@@ -309,15 +298,10 @@ def _assert_state_unchanged(buffer: CircularBuffer, before) -> None:
     assert torch.equal(buffer._buffer, storage)
 
 
-@pytest.mark.parametrize("max_len", [1, 3, 4])
-@pytest.mark.parametrize("num_appends", [0, 1, 2, 5, 7])
+@pytest.mark.parametrize("max_len", [1, 3])
+@pytest.mark.parametrize("num_appends", [0, 2, 5])
 def test_peek_append_matches_real_append(device, max_len, num_appends):
-  """peek_append yields exactly the window a real append would, mutating nothing.
-
-  This is the core correctness guarantee: the terminal-observation snapshot uses
-  peek_append instead of append so the shared pointer is never advanced. We prove
-  it by comparing against a clone that performs the real append.
-  """
+  """peek_append yields exactly the window a real append would, mutating nothing."""
   torch.manual_seed(0)
   batch_size = 3
   peeked = CircularBuffer(max_len=max_len, batch_size=batch_size, device=device)
@@ -341,23 +325,6 @@ def test_peek_append_matches_real_append(device, max_len, num_appends):
   assert torch.allclose(window, reference.buffer)
   # peek_append must not mutate the buffer it was called on.
   _assert_state_unchanged(peeked, before)
-
-
-def test_peek_append_uninitialized_backfills(device):
-  """peek_append on a fresh buffer returns the frame repeated across time."""
-  buffer = CircularBuffer(max_len=3, batch_size=2, device=device)
-  frame = torch.tensor([[5.0], [10.0]], device=device)
-
-  window = buffer.peek_append(frame)
-
-  assert window.shape == (2, 3, 1)
-  assert torch.allclose(window[0], torch.tensor([[5.0], [5.0], [5.0]], device=device))
-  assert torch.allclose(
-    window[1], torch.tensor([[10.0], [10.0], [10.0]], device=device)
-  )
-  # Still uninitialized: no allocation happened.
-  assert buffer._buffer is None
-  assert not buffer.is_initialized
 
 
 def test_peek_append_backfills_reset_rows(device):

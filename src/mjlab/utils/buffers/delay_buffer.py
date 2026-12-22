@@ -197,8 +197,6 @@ class DelayBuffer:
       lags: Lag values to set. Shape: (num_batch_ids,) or scalar.
       batch_ids: Batch indices to set, or None to set all.
     """
-    if isinstance(batch_ids, Sequence):
-      batch_ids = list(batch_ids)
     idx = slice(None) if batch_ids is None else batch_ids
     self._current_lags[idx] = lags.clamp(self.min_lag, self.max_lag)
     self._needs_lag[idx] = False
@@ -214,8 +212,6 @@ class DelayBuffer:
     if isinstance(batch_ids, slice):
       indices = range(*batch_ids.indices(self.batch_size))
       batch_ids = list(indices)
-    elif isinstance(batch_ids, Sequence):
-      batch_ids = list(batch_ids)
 
     self._buffer.reset(batch_ids=batch_ids)
     # A shared lag belongs to the whole batch, so only a full reset clears it.
@@ -258,15 +254,9 @@ class DelayBuffer:
     self._buffer.backfill(data, batch_ids)
 
   def peek_append(self, data: torch.Tensor) -> torch.Tensor:
-    """Return the delayed obs :meth:`compute` would yield after ``append(data)``.
+    """Return the delayed observation after ``append(data)``, without appending.
 
-    Pure, read-only counterpart to ``append`` followed by ``compute``: it
-    mutates no state and, crucially, does *not* resample lags (so it draws no
-    RNG and leaves the step counter untouched). The most recently sampled
-    per-env lags are reused. This makes it safe for computing terminal
-    observations on a subset of environments without perturbing the live delay
-    process shared by the rest of the batch. See
-    :meth:`CircularBuffer.peek_append`.
+    Unlike :meth:`compute`, this reuses the current lags instead of resampling them.
 
     Args:
       data: Observation tensor of shape (batch_size, ...).
