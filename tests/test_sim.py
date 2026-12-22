@@ -125,6 +125,24 @@ def test_nccdmax_sizes_ccd_arena(robot_xml, device):
   assert sim.wp_data.naccdmax == 40 * num_envs
 
 
+def test_template_pose_contacts_do_not_count_against_nconmax(device):
+  """A template pose that penetrates the scene must not overflow nconmax."""
+  model = mujoco.MjModel.from_xml_string("""
+    <mujoco>
+      <worldbody>
+        <geom type="plane" size="5 5 0.1"/>
+        <body>
+          <freejoint/>
+          <geom type="box" size="0.1 0.1 0.1"/>
+        </body>
+      </worldbody>
+    </mujoco>
+    """)
+
+  sim = Simulation(num_envs=2, cfg=SimulationCfg(nconmax=2), model=model, device=device)
+  assert sim.wp_data.naconmax == 4
+
+
 def test_ls_parallel_is_deprecated():
   """Setting the removed ls_parallel option warns instead of erroring."""
   with pytest.warns(DeprecationWarning, match="ls_parallel"):

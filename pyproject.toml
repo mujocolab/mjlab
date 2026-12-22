@@ -36,8 +36,8 @@ dependencies = [
   "torch>=2.14.0",
   "torchrunx>=0.3.4",
   "warp-lang>=1.15.0",
-  "mujoco-warp~=4.0.1",
-  "mujoco-core[rendering]~=4.0.1",
+  "mujoco-warp~=4.2.0",
+  "mujoco-core[rendering]~=4.2.0",
   "trimesh>=4.8.3",
   "scipy>=1.15",
   "viser>=1.1.1",
@@ -48,7 +48,7 @@ dependencies = [
   "tensordict",
   "rsl-rl-lib==5.5.2",
   "tensorboard>=2.20.0",
-  "onnxscript>=0.5.4",
+  "onnxscript>=0.7.2",
   "wandb>=0.22.3",
 ]
 

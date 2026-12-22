@@ -24,6 +24,7 @@ from mjviser.conversions import (
 from mujoco import mjtGeom
 from typing_extensions import override
 
+from mjlab.utils.lab_api.math import matrix_from_quat
 from mjlab.viewer.debug_visualizer import DebugVisualizer
 from mjlab.viewer.model_sync import (
   VIEWER_MODEL_FIELDS,
@@ -340,7 +341,7 @@ class MjlabViserScene(ViserMujocoScene, DebugVisualizer):
     ``update_from_arrays``.
     """
     body_xpos = wp_data.xpos.cpu().numpy()
-    body_xmat = wp_data.xmat.cpu().numpy()
+    body_xmat = matrix_from_quat(wp_data.xquat.cpu()).numpy()
     if self.mj_model.nmocap > 0:
       mocap_pos = wp_data.mocap_pos.cpu().numpy()
       mocap_quat = wp_data.mocap_quat.cpu().numpy()

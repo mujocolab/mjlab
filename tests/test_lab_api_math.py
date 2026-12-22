@@ -1,10 +1,23 @@
 """Tests for mjlab.utils.lab_api.math module."""
 
+import math
+
 import pytest
 import torch
 from conftest import get_test_device
 
-from mjlab.utils.lab_api.math import apply_delta_pose, project_points, sample_gaussian
+from mjlab.utils.lab_api.math import (
+  apply_delta_pose,
+  euler_xyz_from_quat,
+  interpolate_poses,
+  matrix_from_quat,
+  project_points,
+  quat_from_euler_xyz,
+  quat_from_matrix,
+  quat_slerp,
+  sample_gaussian,
+  wrap_to_pi,
+)
 
 
 @pytest.fixture
@@ -104,3 +117,76 @@ def test_project_points_uses_intrinsics_for_each_batch(device):
   )
   expected = torch.tensor([[[3.0, 8.0, 2.0]], [[11.0, 6.0, 3.0]]], device=device)
   torch.testing.assert_close(project_points(points, intrinsics), expected)
+
+
+def test_quat_conversions_roundtrip(device):
+  roll = torch.tensor([0.2, -0.3], device=device)
+  pitch = torch.tensor([0.1, 0.4], device=device)
+  yaw = torch.tensor([-0.5, 0.7], device=device)
+  q = quat_from_euler_xyz(roll, pitch, yaw)
+  for actual, expected in zip(euler_xyz_from_quat(q), (roll, pitch, yaw), strict=True):
+    torch.testing.assert_close(actual, expected, atol=1e-5, rtol=1e-5)
+
+  # Quaternions q and -q represent the same rotation.
+  dots = (q * quat_from_matrix(matrix_from_quat(q))).sum(dim=-1).abs()
+  torch.testing.assert_close(dots, torch.ones_like(dots), atol=1e-5, rtol=1e-5)
+
+
+def test_wrap_to_pi_keeps_sign_at_odd_multiples_of_pi(device):
+  angles = torch.tensor([-3 * math.pi, math.pi, 0.5], device=device)
+  expected = torch.tensor([-math.pi, math.pi, 0.5], device=device)
+  torch.testing.assert_close(wrap_to_pi(angles), expected)
+
+
+@pytest.mark.parametrize("sign", [-1.0, 1.0])
+def test_quat_slerp_shortest_path_preserves_inputs(device, sign):
+  """Taking the shortest path must not write to the inputs, which may be leaves."""
+  q1 = torch.tensor([1.0, 0.0, 0.0, 0.0], device=device, requires_grad=True)
+  q2 = torch.tensor(
+    [sign * 0.5, 0.0, 0.0, sign * math.sqrt(3) / 2], device=device, requires_grad=True
+  )
+  original_q2 = q2.detach().clone()
+
+  result = quat_slerp(q1, q2, 0.25)
+
+  assert torch.equal(q2, original_q2)
+  expected = [math.cos(math.pi / 12), 0.0, 0.0, math.sin(math.pi / 12)]
+  torch.testing.assert_close(result, torch.tensor(expected, device=device))
+
+
+def test_interpolate_poses_zero_steps_returns_just_endpoints(device):
+  start = torch.eye(4, device=device, dtype=torch.float64)
+  end = start.clone()
+  end[0, 3] = 2.0
+
+  path, num_steps = interpolate_poses(start, end, num_steps=0)
+
+  assert num_steps == 0
+  torch.testing.assert_close(path, torch.stack((start, end)))
+
+
+def test_interpolate_poses_preserves_endpoints_for_small_rotations(device):
+  start = torch.eye(4, device=device, dtype=torch.float64)
+  end = start.clone()
+  end[0, 3] = 2.0
+  angle = 0.02
+  end[:2, :2] = torch.tensor(
+    [[math.cos(angle), -math.sin(angle)], [math.sin(angle), math.cos(angle)]],
+    device=device,
+    dtype=end.dtype,
+  )
+  middle = start.clone()
+  middle[0, 3] = 1.0
+  middle[:2, :2] = torch.tensor(
+    [
+      [math.cos(angle / 2), -math.sin(angle / 2)],
+      [math.sin(angle / 2), math.cos(angle / 2)],
+    ],
+    device=device,
+    dtype=end.dtype,
+  )
+
+  path, num_steps = interpolate_poses(start, end, num_steps=1)
+
+  assert num_steps == 1
+  torch.testing.assert_close(path, torch.stack((start, middle, end)))

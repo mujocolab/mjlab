@@ -493,7 +493,7 @@ Two architectural differences matter most:
 
 2. **Local bounding boxes.** ``geom_aabb`` in MuJoCo Warp is a *local*
    bounding box (center + half-size in the geom frame). The broadphase
-   transforms it to world space every step using ``geom_xpos``/``geom_xmat``
+   transforms it to world space every step using ``geom_xpos``/``geom_xquat``
    from forward kinematics. In C MuJoCo, the BVH caches world-space bounds,
    so any change to ``geom_pos``/``geom_quat`` makes them stale.
 
@@ -523,7 +523,7 @@ that compares to C MuJoCo.
    * - ``geom_pos``, ``geom_quat``
      - **Unsafe** (no ``mj_setConst`` support)
      - **Safe** for geoms on dynamic bodies
-     - FK recomputes ``geom_xpos``/``geom_xmat`` every step from
+     - FK recomputes ``geom_xpos``/``geom_xquat`` every step from
        ``geom_pos``/``geom_quat``, and local ``geom_aabb`` stays
        valid (see above). See the
        :ref:`static-body caveat <dr-static-body-caveat>` below.
@@ -591,7 +591,7 @@ that compares to C MuJoCo.
    MuJoCo Warp's forward kinematics skips geoms that are both
    **world-welded** (``body_weldid == 0``) and **not descended from a mocap
    body** (``body_mocapid[root] == -1``). For such geoms,
-   ``geom_xpos``/``geom_xmat`` are computed once during ``make_data`` and
+   ``geom_xpos``/``geom_xquat`` are computed once during ``make_data`` and
    never updated. Changing ``geom_pos`` or the parent ``body_pos`` would
    leave the world-space collision position stale.
 
@@ -794,7 +794,7 @@ choices. Write a custom event term instead (see
      - Field(s)
      - Notes
    * - Solver parameters
-     - ``geom_solref``, ``geom_solimp``, ``geom_solmix``,
+     - ``geom_solref``, ``geom_solimp``,
        ``jnt_solref``, ``jnt_solimp``, ``dof_solref``,
        ``dof_solimp``, ``pair_solref``, ``pair_solimp``,
        ``eq_solref``, ``eq_solimp``

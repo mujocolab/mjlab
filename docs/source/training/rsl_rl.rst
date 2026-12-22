@@ -150,8 +150,9 @@ interface. It handles three things:
 1. **Observation format**: translates observation dictionaries into the
    ``TensorDict`` format RSL-RL expects.
 2. **Done signal**: merges ``terminated`` and ``truncated`` into a single
-   ``dones`` tensor and passes ``time_outs`` through ``extras`` so RSL-RL can
-   bootstrap correctly on truncated episodes.
+   ``dones`` tensor. In infinite-horizon tasks, ``extras["time_outs"]`` marks
+   truncations without a true termination, so RSL-RL bootstraps only those
+   episodes.
 3. **Action clipping**: applies optional action clipping when ``clip_actions``
    is set in the runner config.
 

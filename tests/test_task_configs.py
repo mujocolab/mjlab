@@ -26,12 +26,7 @@ def test_all_tasks_loadable(all_task_ids: list[str]) -> None:
 
 
 def test_all_tasks_have_distinct_experiment_names(all_task_ids: list[str]) -> None:
-  """Each task should log to its own experiment directory.
-
-  `play --checkpoint-file latest` and `train --agent.resume True` load the newest run
-  under `{log_root}/{experiment_name}/`, so a shared directory would hand one task a
-  checkpoint trained on another.
-  """
+  """`latest` and `--agent.resume` load the newest run of an experiment directory."""
   tasks_by_name: dict[str, list[str]] = {}
   for task_id in all_task_ids:
     name = load_rl_cfg(task_id).experiment_name
