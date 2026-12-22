@@ -589,6 +589,14 @@ observation of done environments in <code class="docutils literal notranslate"><
 <section id="changed">
 <h3>Changed<a class="headerlink" href="#changed" title="Link to this heading">#</a></h3>
 <ul class="simple">
+<li><p>Upgraded MuJoCo and MuJoCo Warp to 4.2.0. MuJoCo Warp 4.1 keeps body, inertia, geom
+and site orientations as quaternions only, so <code class="docutils literal notranslate"><span class="pre">sim.data</span></code> no longer has <code class="docutils literal notranslate"><span class="pre">xmat</span></code>,
+<code class="docutils literal notranslate"><span class="pre">ximat</span></code>, <code class="docutils literal notranslate"><span class="pre">geom_xmat</span></code> or <code class="docutils literal notranslate"><span class="pre">site_xmat</span></code>. Read <code class="docutils literal notranslate"><span class="pre">xquat</span></code>, <code class="docutils literal notranslate"><span class="pre">xiquat</span></code>,
+<code class="docutils literal notranslate"><span class="pre">geom_xquat</span></code> and <code class="docutils literal notranslate"><span class="pre">site_xquat</span></code> instead. Geom and site quaternions in
+<code class="docutils literal notranslate"><span class="pre">EntityData</span></code> and the frame quaternions in <code class="docutils literal notranslate"><span class="pre">RayCastData</span></code> now come from these
+fields directly, so their sign can differ from before.</p></li>
+<li><p>Removed <code class="docutils literal notranslate"><span class="pre">solmix</span></code> from <code class="docutils literal notranslate"><span class="pre">GeomCfg</span></code> and <code class="docutils literal notranslate"><span class="pre">CollisionCfg</span></code>. MuJoCo 4.1 removed the
+per-geom <code class="docutils literal notranslate"><span class="pre">solmix</span></code> attribute.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">demo</span></code> downloads its checkpoint and motion from a GitHub release instead of
 Google Cloud Storage.</p></li>
 <li><p>Removed deprecated TorchScript API usage across the codebase:</p>

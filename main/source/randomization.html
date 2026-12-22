@@ -1134,7 +1134,7 @@ sweep-and-prune broadphase instead, so there is no static tree to
 invalidate.</p></li>
 <li><p><strong>Local bounding boxes.</strong> <code class="docutils literal notranslate"><span class="pre">geom_aabb</span></code> in MuJoCo Warp is a <em>local</em>
 bounding box (center + half-size in the geom frame). The broadphase
-transforms it to world space every step using <code class="docutils literal notranslate"><span class="pre">geom_xpos</span></code>/<code class="docutils literal notranslate"><span class="pre">geom_xmat</span></code>
+transforms it to world space every step using <code class="docutils literal notranslate"><span class="pre">geom_xpos</span></code>/<code class="docutils literal notranslate"><span class="pre">geom_xquat</span></code>
 from forward kinematics. In C MuJoCo, the BVH caches world-space bounds,
 so any change to <code class="docutils literal notranslate"><span class="pre">geom_pos</span></code>/<code class="docutils literal notranslate"><span class="pre">geom_quat</span></code> makes them stale.</p></li>
 </ol>
@@ -1172,7 +1172,7 @@ four while guaranteeing physical consistency.</p></td>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">geom_pos</span></code>, <code class="docutils literal notranslate"><span class="pre">geom_quat</span></code></p></td>
 <td><p><strong>Unsafe</strong> (no <code class="docutils literal notranslate"><span class="pre">mj_setConst</span></code> support)</p></td>
 <td><p><strong>Safe</strong> for geoms on dynamic bodies</p></td>
-<td><p>FK recomputes <code class="docutils literal notranslate"><span class="pre">geom_xpos</span></code>/<code class="docutils literal notranslate"><span class="pre">geom_xmat</span></code> every step from
+<td><p>FK recomputes <code class="docutils literal notranslate"><span class="pre">geom_xpos</span></code>/<code class="docutils literal notranslate"><span class="pre">geom_xquat</span></code> every step from
 <code class="docutils literal notranslate"><span class="pre">geom_pos</span></code>/<code class="docutils literal notranslate"><span class="pre">geom_quat</span></code>, and local <code class="docutils literal notranslate"><span class="pre">geom_aabb</span></code> stays
 valid (see above). See the
 <a class="reference internal" href="#dr-static-body-caveat"><span class="std std-ref">static-body caveat</span></a> below.</p></td>
@@ -1252,7 +1252,7 @@ modified.</p></td>
 <p>MuJoCo Warp’s forward kinematics skips geoms that are both
 <strong>world-welded</strong> (<code class="docutils literal notranslate"><span class="pre">body_weldid</span> <span class="pre">==</span> <span class="pre">0</span></code>) and <strong>not descended from a mocap
 body</strong> (<code class="docutils literal notranslate"><span class="pre">body_mocapid[root]</span> <span class="pre">==</span> <span class="pre">-1</span></code>). For such geoms,
-<code class="docutils literal notranslate"><span class="pre">geom_xpos</span></code>/<code class="docutils literal notranslate"><span class="pre">geom_xmat</span></code> are computed once during <code class="docutils literal notranslate"><span class="pre">make_data</span></code> and
+<code class="docutils literal notranslate"><span class="pre">geom_xpos</span></code>/<code class="docutils literal notranslate"><span class="pre">geom_xquat</span></code> are computed once during <code class="docutils literal notranslate"><span class="pre">make_data</span></code> and
 never updated. Changing <code class="docutils literal notranslate"><span class="pre">geom_pos</span></code> or the parent <code class="docutils literal notranslate"><span class="pre">body_pos</span></code> would
 leave the world-space collision position stale.</p>
 <p>In practice this affects only bare <code class="docutils literal notranslate"><span class="pre">&lt;geom&gt;</span></code> elements placed directly on
@@ -1468,7 +1468,7 @@ choices. Write a custom event term instead (see
 </thead>
 <tbody>
 <tr class="row-even"><td><p>Solver parameters</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">geom_solref</span></code>, <code class="docutils literal notranslate"><span class="pre">geom_solimp</span></code>, <code class="docutils literal notranslate"><span class="pre">geom_solmix</span></code>,
+<td><p><code class="docutils literal notranslate"><span class="pre">geom_solref</span></code>, <code class="docutils literal notranslate"><span class="pre">geom_solimp</span></code>,
 <code class="docutils literal notranslate"><span class="pre">jnt_solref</span></code>, <code class="docutils literal notranslate"><span class="pre">jnt_solimp</span></code>, <code class="docutils literal notranslate"><span class="pre">dof_solref</span></code>,
 <code class="docutils literal notranslate"><span class="pre">dof_solimp</span></code>, <code class="docutils literal notranslate"><span class="pre">pair_solref</span></code>, <code class="docutils literal notranslate"><span class="pre">pair_solimp</span></code>,
 <code class="docutils literal notranslate"><span class="pre">eq_solref</span></code>, <code class="docutils literal notranslate"><span class="pre">eq_solimp</span></code></p></td>

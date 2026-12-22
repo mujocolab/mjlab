@@ -424,7 +424,6 @@ document.write(`
 <span class="kn">from</span><span class="w"> </span><span class="nn">mjlab.utils.lab_api.math</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
   <span class="n">quat_apply</span><span class="p">,</span>
   <span class="n">quat_apply_inverse</span><span class="p">,</span>
-  <span class="n">quat_from_matrix</span><span class="p">,</span>
   <span class="n">quat_mul</span><span class="p">,</span>
 <span class="p">)</span>
 
@@ -767,8 +766,7 @@ document.write(`
   <span class="k">def</span><span class="w"> </span><span class="nf">geom_pose_w</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Geom pose in world frame. Shape (num_envs, num_geoms, 7).&quot;&quot;&quot;</span>
     <span class="n">pos_w</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">geom_xpos</span><span class="p">[:,</span> <span class="bp">self</span><span class="o">.</span><span class="n">indexing</span><span class="o">.</span><span class="n">geom_ids</span><span class="p">]</span>
-    <span class="n">xmat</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">geom_xmat</span><span class="p">[:,</span> <span class="bp">self</span><span class="o">.</span><span class="n">indexing</span><span class="o">.</span><span class="n">geom_ids</span><span class="p">]</span>
-    <span class="n">quat_w</span> <span class="o">=</span> <span class="n">quat_from_matrix</span><span class="p">(</span><span class="n">xmat</span><span class="p">)</span>
+    <span class="n">quat_w</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">geom_xquat</span><span class="p">[:,</span> <span class="bp">self</span><span class="o">.</span><span class="n">indexing</span><span class="o">.</span><span class="n">geom_ids</span><span class="p">]</span>
     <span class="k">return</span> <span class="n">torch</span><span class="o">.</span><span class="n">cat</span><span class="p">([</span><span class="n">pos_w</span><span class="p">,</span> <span class="n">quat_w</span><span class="p">],</span> <span class="n">dim</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span>
 
   <span class="nd">@property</span>
@@ -786,8 +784,7 @@ document.write(`
   <span class="k">def</span><span class="w"> </span><span class="nf">site_pose_w</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Site pose in world frame. Shape (num_envs, num_sites, 7).&quot;&quot;&quot;</span>
     <span class="n">pos_w</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">site_xpos</span><span class="p">[:,</span> <span class="bp">self</span><span class="o">.</span><span class="n">indexing</span><span class="o">.</span><span class="n">site_ids</span><span class="p">]</span>
-    <span class="n">mat_w</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">site_xmat</span><span class="p">[:,</span> <span class="bp">self</span><span class="o">.</span><span class="n">indexing</span><span class="o">.</span><span class="n">site_ids</span><span class="p">]</span>
-    <span class="n">quat_w</span> <span class="o">=</span> <span class="n">quat_from_matrix</span><span class="p">(</span><span class="n">mat_w</span><span class="p">)</span>
+    <span class="n">quat_w</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">site_xquat</span><span class="p">[:,</span> <span class="bp">self</span><span class="o">.</span><span class="n">indexing</span><span class="o">.</span><span class="n">site_ids</span><span class="p">]</span>
     <span class="k">return</span> <span class="n">torch</span><span class="o">.</span><span class="n">cat</span><span class="p">([</span><span class="n">pos_w</span><span class="p">,</span> <span class="n">quat_w</span><span class="p">],</span> <span class="n">dim</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span>
 
   <span class="nd">@property</span>
