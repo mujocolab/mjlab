@@ -59,7 +59,7 @@
     <link rel="prev" title="Architecture Overview" href="../architecture_overview.html" />
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
-    <meta name="docbuild:last-update" content="Dec 06, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 22, 2026"/>
   </head>
   
   
@@ -748,6 +748,12 @@ matched element indices and names:</p>
 </div>
 <p>Available methods: <code class="docutils literal notranslate"><span class="pre">find_bodies()</span></code>, <code class="docutils literal notranslate"><span class="pre">find_joints()</span></code>,
 <code class="docutils literal notranslate"><span class="pre">find_geoms()</span></code>, <code class="docutils literal notranslate"><span class="pre">find_sites()</span></code>, <code class="docutils literal notranslate"><span class="pre">find_tendons()</span></code>.
+To match only elements driven by an actuator, use
+<code class="docutils literal notranslate"><span class="pre">find_joints_by_actuator_names()</span></code>, <code class="docutils literal notranslate"><span class="pre">find_sites_by_actuator_names()</span></code>,
+or <code class="docutils literal notranslate"><span class="pre">find_tendons_by_actuator_names()</span></code>. Each considers actuators of its
+own transmission type and returns entity-local indices. All of these
+methods return matches in entity order unless <code class="docutils literal notranslate"><span class="pre">preserve_order=True</span></code>,
+which follows the order of the patterns instead.
 These are used internally during scene construction and manager
 initialization. In reward and observation terms, prefer
 <code class="docutils literal notranslate"><span class="pre">SceneEntityCfg</span></code> with name patterns as described below.</p>
@@ -938,7 +944,7 @@ By The mjlab Developers
   
   <div class="footer-item">
     <p class="last-updated">
-  Last updated on Dec 06, 2026.
+  Last updated on Dec 22, 2026.
   <br/>
 </p>
   </div>

@@ -58,7 +58,7 @@
     <link rel="prev" title="Research" href="research.html" />
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
-    <meta name="docbuild:last-update" content="Dec 06, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 22, 2026"/>
   </head>
   
   
@@ -557,6 +557,9 @@ document.write(`
 <section id="added">
 <h3>Added<a class="headerlink" href="#added" title="Link to this heading">#</a></h3>
 <ul class="simple">
+<li><p>Added <code class="docutils literal notranslate"><span class="pre">Entity.find_tendons_by_actuator_names()</span></code> and
+<code class="docutils literal notranslate"><span class="pre">Entity.find_sites_by_actuator_names()</span></code>, and a <code class="docutils literal notranslate"><span class="pre">preserve_order</span></code> argument to
+<code class="docutils literal notranslate"><span class="pre">Entity.find_joints_by_actuator_names()</span></code>.</p></li>
 <li><p>Added <code class="docutils literal notranslate"><span class="pre">play</span> <span class="pre">--checkpoint-file</span> <span class="pre">latest</span></code> to load the last checkpoint of the newest
 local run. Contribution by &#64;Kaweees.</p></li>
 <li><p>Added <code class="docutils literal notranslate"><span class="pre">GridPatternCfg.offset</span></code> to shift the ray grid in frame-local XY.</p></li>
@@ -624,6 +627,8 @@ attribute of the <code class="docutils literal notranslate"><span class="pre">rs
 <section id="fixed">
 <h3>Fixed<a class="headerlink" href="#fixed" title="Link to this heading">#</a></h3>
 <ul class="simple">
+<li><p>Joint actions now respect <code class="docutils literal notranslate"><span class="pre">BaseActionCfg.preserve_order</span></code>.</p></li>
+<li><p>Actions now only select targets driven by an actuator of their transmission type.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">project_points()</span></code> now keeps the leading dimension for a batch of one and
 returns unbatched projections without an extra dimension.</p></li>
 <li><p>YAM RGB and depth cube-lifting tasks now use separate experiment directories,
@@ -1913,7 +1918,7 @@ By The mjlab Developers
   
   <div class="footer-item">
     <p class="last-updated">
-  Last updated on Dec 06, 2026.
+  Last updated on Dec 22, 2026.
   <br/>
 </p>
   </div>
