@@ -661,6 +661,10 @@ recomputes <code class="docutils literal notranslate"><span class="pre">actuator
 tracking cameras and lights, and viewers show them at each world’s pose.</p></li>
 <li><p>DR terms that list <code class="docutils literal notranslate"><span class="pre">jnt_pos</span></code> or <code class="docutils literal notranslate"><span class="pre">jnt_axis</span></code> in <code class="docutils literal notranslate"><span class="pre">requires_model_fields</span></code> now
 recompute the derived inertia constants.</p></li>
+<li><p>Tactile sensors on mesh geoms now raise the documented <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> when taxels
+miss the convex hull. A ray parallel to a hull face, such as the side faces of an
+axis-aligned box mesh, was counted as a hit, so the grid landed on the extended
+face plane outside the geom.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">BuiltinPdActuator</span></code> now sends position and velocity targets to the right
 elements when <code class="docutils literal notranslate"><span class="pre">EntityCfg.sort_actuators=True</span></code>. Contribution by &#64;saikishor.</p></li>
 <li><p>Observations no longer read sensor data cached before the <code class="docutils literal notranslate"><span class="pre">forward()</span></code> at the
