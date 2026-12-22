@@ -303,6 +303,22 @@ def test_multiple_freejoints_raises():
     Entity(cfg)
 
 
+def test_ball_joint_raises():
+  xml = """
+  <mujoco>
+    <worldbody>
+      <body>
+        <joint name="shoulder" type="ball"/>
+        <geom size="0.1"/>
+      </body>
+    </worldbody>
+  </mujoco>
+  """
+  cfg = EntityCfg(spec_fn=lambda: mujoco.MjSpec.from_string(xml))
+  with pytest.raises(ValueError, match="ball joints.*'shoulder'"):
+    Entity(cfg)
+
+
 def test_geom_editor_applied():
   """Test that geom editors are applied during entity init."""
   cfg = EntityCfg(
