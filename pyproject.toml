@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "mjlab"
-version = "1.6.1"
+version = "1.6.2"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 readme = { file = "README.md", content-type = "text/markdown" }
@@ -33,7 +33,7 @@ dependencies = [
   "prettytable",
   "tqdm",
   "tyro>=1.0.1",
-  "torch>=2.7.0",
+  "torch>=2.7.0,<2.16",
   "torchrunx>=0.3.4",
   "warp-lang>=1.14.0",
   "mujoco-warp~=3.11.0",
@@ -49,7 +49,7 @@ dependencies = [
   "rsl-rl-lib==5.4.2",
   "tensorboard>=2.20.0",
   "onnxscript>=0.5.4",
-  "wandb>=0.22.3",
+  "wandb>=0.22.3,<0.29",
 ]
 
 [project.urls]
@@ -91,8 +91,8 @@ docs = [
 ]
 
 [project.optional-dependencies]
-cu128 = ["torch>=2.7.0"]
-cpu = ["torch>=2.7.0"]
+cu128 = ["torch>=2.7.0,<2.16"]
+cpu = ["torch>=2.7.0,<2.16"]
 
 [tool.uv]
 conflicts = [
