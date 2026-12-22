@@ -11,6 +11,7 @@ from mjlab.utils.lab_api.math import (
   combine_frame_transforms,
   default_orientation,
   euler_xyz_from_quat,
+  interpolate_poses,
   matrix_from_quat,
   project_points,
   quat_apply,
@@ -225,3 +226,41 @@ def test_quat_slerp_accepts_leaf_inputs_requiring_grad(device, dtype):
   gradients = torch.autograd.grad(result.sum(), (q1, q2))
 
   assert all(torch.isfinite(gradient).all() for gradient in gradients)
+
+
+def test_interpolate_poses_zero_steps_returns_just_endpoints(device):
+  start = torch.eye(4, device=device, dtype=torch.float64)
+  end = start.clone()
+  end[0, 3] = 2.0
+
+  path, num_steps = interpolate_poses(start, end, num_steps=0)
+
+  assert num_steps == 0
+  torch.testing.assert_close(path, torch.stack((start, end)))
+
+
+def test_interpolate_poses_preserves_endpoints_for_small_rotations(device):
+  start = torch.eye(4, device=device, dtype=torch.float64)
+  end = start.clone()
+  end[0, 3] = 2.0
+  angle = 0.02
+  end[:2, :2] = torch.tensor(
+    [[math.cos(angle), -math.sin(angle)], [math.sin(angle), math.cos(angle)]],
+    device=device,
+    dtype=end.dtype,
+  )
+  middle = start.clone()
+  middle[0, 3] = 1.0
+  middle[:2, :2] = torch.tensor(
+    [
+      [math.cos(angle / 2), -math.sin(angle / 2)],
+      [math.sin(angle / 2), math.cos(angle / 2)],
+    ],
+    device=device,
+    dtype=end.dtype,
+  )
+
+  path, num_steps = interpolate_poses(start, end, num_steps=1)
+
+  assert num_steps == 1
+  torch.testing.assert_close(path, torch.stack((start, middle, end)))
