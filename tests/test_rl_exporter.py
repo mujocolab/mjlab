@@ -9,7 +9,16 @@ import pytest
 import torch
 from conftest import get_test_device
 
-from mjlab.actuator import IdealPdActuatorCfg, XmlActuatorCfg
+from mjlab.actuator import (
+  BuiltinDcMotorActuatorCfg,
+  BuiltinMotorActuatorCfg,
+  BuiltinPdActuatorCfg,
+  BuiltinPositionActuatorCfg,
+  BuiltinVelocityActuatorCfg,
+  DcMotorPhysicalParams,
+  IdealPdActuatorCfg,
+  XmlActuatorCfg,
+)
 from mjlab.entity import EntityArticulationInfoCfg, EntityCfg
 from mjlab.envs import ManagerBasedRlEnv, ManagerBasedRlEnvCfg, mdp
 from mjlab.managers.observation_manager import ObservationGroupCfg, ObservationTermCfg
@@ -225,13 +234,13 @@ def test_get_base_metadata_skips_non_actuated_joints(device):
   assert "joint1" in joint_names_meta
   assert "joint2" in joint_names_meta
 
-  # Stiffness/damping are only defined for actuated joints, in natural joint order.
+  # Stiffness/damping are only defined for joints driven by an actuator (joint2).
   stiffness_meta = metadata["joint_stiffness"]
   damping_meta = metadata["joint_damping"]
   assert isinstance(stiffness_meta, list)
   assert isinstance(damping_meta, list)
-  assert len(stiffness_meta) == len(robot.spec.actuators)
-  assert len(damping_meta) == len(robot.spec.actuators)
+  assert len(stiffness_meta) == 1
+  assert len(damping_meta) == 1
 
   observation_names = metadata["observation_names"]
   assert isinstance(observation_names, list)
@@ -346,8 +355,42 @@ def test_get_base_metadata_multiple_terms_scale_clip(device):
   env.close()
 
 
-def test_get_base_metadata_reads_ideal_pd_gains(device):
-  """IdealPd gains live in torch, not in the <motor> element's gainprm."""
+def _pd_pair(cls):
+  return (
+    cls(target_names_expr=("joint2",), stiffness=30.0, damping=1.0),
+    cls(target_names_expr=("joint1",), stiffness=40.0, damping=2.0),
+  )
+
+
+@pytest.mark.parametrize(
+  ("actuators", "stiffness", "damping"),
+  [
+    (_pd_pair(IdealPdActuatorCfg), [40.0, 30.0], [2.0, 1.0]),
+    (_pd_pair(BuiltinPdActuatorCfg), [40.0, 30.0], [2.0, 1.0]),
+    (_pd_pair(BuiltinPositionActuatorCfg), [40.0, 30.0], [2.0, 1.0]),
+    (
+      (
+        BuiltinDcMotorActuatorCfg(
+          target_names_expr=("joint2",),
+          motor_params=DcMotorPhysicalParams(kt=0.1, ke=0.1, resistance=1.0),
+          stiffness=30.0,
+          damping=1.0,
+          voltage_limit=24.0,
+        ),
+        BuiltinVelocityActuatorCfg(target_names_expr=("joint1",), damping=2.0),
+      ),
+      [0.0, 30.0],
+      [2.0, 1.0],
+    ),
+    (
+      (BuiltinMotorActuatorCfg(target_names_expr=("joint.*",), effort_limit=5.0),),
+      [0.0, 0.0],
+      [0.0, 0.0],
+    ),
+  ],
+)
+def test_get_base_metadata_joint_gains(device, actuators, stiffness, damping):
+  """Gains are exported per joint, wherever the actuator type stores them."""
 
   def spec_fn():
     spec = mujoco.MjSpec.from_string(ROBOT_XML_UNDERACTUATED)
@@ -357,11 +400,7 @@ def test_get_base_metadata_reads_ideal_pd_gains(device):
 
   robot_cfg = EntityCfg(
     spec_fn=spec_fn,
-    articulation=EntityArticulationInfoCfg(
-      actuators=(
-        IdealPdActuatorCfg(target_names_expr=("joint.*",), stiffness=40.0, damping=2.0),
-      )
-    ),
+    articulation=EntityArticulationInfoCfg(actuators=actuators),
   )
   env_cfg = ManagerBasedRlEnvCfg(
     scene=SceneCfg(
@@ -392,6 +431,6 @@ def test_get_base_metadata_reads_ideal_pd_gains(device):
 
   metadata = get_base_metadata(env, run_path="dummy/run")
 
-  assert metadata["joint_stiffness"] == [40.0, 40.0]
-  assert metadata["joint_damping"] == [2.0, 2.0]
+  assert metadata["joint_stiffness"] == stiffness
+  assert metadata["joint_damping"] == damping
   env.close()

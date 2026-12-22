@@ -46,6 +46,7 @@ Changed
   ``geom_xquat`` and ``site_xquat`` instead. Geom and site quaternions in
   ``EntityData`` and the frame quaternions in ``RayCastData`` now come from these
   fields directly, so their sign can differ from before.
+- ``CommandTerm._update_metrics`` is now optional.
 - Removed ``solmix`` from ``GeomCfg`` and ``CollisionCfg``. MuJoCo 4.1 removed the
   per-geom ``solmix`` attribute.
 - ``demo`` downloads its checkpoint and motion from a GitHub release instead of
@@ -139,8 +140,6 @@ Fixed
   end of ``step()``, which made contact observations depend on whether another
   environment reset that step. The simulation now invalidates sensor caches
   whenever its data changes. Reported by @Chr0mium24 in :issue:`1309`.
-- Observation buffers accept tuples of environment IDs for partial resets
-  and lag assignments instead of raising an indexing error.
 - ``export-scene`` no longer deletes a non-empty ``--output-dir``. Pass
   ``--overwrite True`` to replace a previous export. Contribution by @saikishor.
 - ``upright`` now uses the root body when ``asset_cfg`` selects no bodies, instead
@@ -174,8 +173,9 @@ Fixed
   failed to load.
 - The cartpole ``small_control`` reward term now matches dm_control, which reaches 0
   at the control margin (``value_at_margin=0``) instead of 0.1.
-- ONNX policy metadata now exports the real ``joint_stiffness`` and ``joint_damping`` for
-  ``IdealPdActuator``, ``DcMotorActuator`` and ``LearnedMlpActuator``.
+- ONNX policy metadata now exports the real ``joint_stiffness`` and ``joint_damping``
+  for every actuator type, with zeros where there is no such gain, and only for joints
+  driven by a configured actuator.
 - Partial environment resets now preserve untouched environments' actuator delay
   histories, lag schedules, and control outputs in both explicit and automatic
   resets :issue:`1216`.

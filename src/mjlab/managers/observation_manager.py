@@ -320,8 +320,6 @@ class ObservationManager(ManagerBase):
     assert env_ids is None or update_history, (
       "env_ids is only meaningful with update_history=True (the reset path)."
     )
-    # Peek is a read-only snapshot (see compute_group): it never reads or writes
-    # the cache, never mutates delay/history buffers, and never draws RNG.
     if peek:
       return {
         group_name: self.compute_group(group_name, peek=True)
@@ -349,12 +347,8 @@ class ObservationManager(ManagerBase):
   ) -> torch.Tensor | dict[str, torch.Tensor]:
     """Compute observations for a single group.
 
-    When ``peek=True``, computes a read-only snapshot of the current observation
-    *without mutating any state*: delay and history buffers are queried via their
-    ``peek_append`` methods (no pointer advance, no lag resampling), and noise is
-    skipped (it would draw from the global RNG and perturb the training
-    trajectory). This is used to capture true terminal observations for done
-    environments under auto-reset. Shapes are identical to the non-peek result.
+    With ``peek=True``, return what the observation would be without noise, leaving
+    the delay and history buffers and the RNG untouched.
     """
     group_cfg = self.cfg[group_name]
     group_term_names = self._group_obs_term_names[group_name]
@@ -364,9 +358,7 @@ class ObservationManager(ManagerBase):
     )
     for term_name, term_cfg in obs_terms:
       obs: torch.Tensor = term_cfg.func(self._env, **term_cfg.params).clone()
-      # Noise is skipped on peek: NoiseCfg draws from the global RNG (which would
-      # perturb the training trajectory) and NoiseModelCfg carries per-step state
-      # (which would be advanced twice). Terminal observations are noise-free.
+      # Noise draws from the global RNG and noise models carry per-step state.
       if not peek:
         if isinstance(term_cfg.noise, noise_cfg.NoiseCfg):
           obs = term_cfg.noise.apply(obs)

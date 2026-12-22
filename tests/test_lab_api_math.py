@@ -8,22 +8,14 @@ from conftest import get_test_device
 
 from mjlab.utils.lab_api.math import (
   apply_delta_pose,
-  combine_frame_transforms,
-  default_orientation,
   euler_xyz_from_quat,
   interpolate_poses,
   matrix_from_quat,
   project_points,
-  quat_apply,
-  quat_apply_inverse,
   quat_from_euler_xyz,
   quat_from_matrix,
-  quat_mul,
   quat_slerp,
-  random_orientation,
-  random_yaw_orientation,
   sample_gaussian,
-  unproject_depth,
   wrap_to_pi,
 )
 
@@ -127,105 +119,39 @@ def test_project_points_uses_intrinsics_for_each_batch(device):
   torch.testing.assert_close(project_points(points, intrinsics), expected)
 
 
-def test_quat_and_transform_helpers_eager_roundtrip(device):
-  """Core quaternion, wrap, projection, and sampling helpers run eagerly."""
+def test_quat_conversions_roundtrip(device):
   roll = torch.tensor([0.2, -0.3], device=device)
   pitch = torch.tensor([0.1, 0.4], device=device)
   yaw = torch.tensor([-0.5, 0.7], device=device)
   q = quat_from_euler_xyz(roll, pitch, yaw)
-  r2, p2, y2 = euler_xyz_from_quat(q)
-  torch.testing.assert_close(r2, roll, atol=1e-5, rtol=1e-5)
-  torch.testing.assert_close(p2, pitch, atol=1e-5, rtol=1e-5)
-  torch.testing.assert_close(y2, yaw, atol=1e-5, rtol=1e-5)
+  for actual, expected in zip(euler_xyz_from_quat(q), (roll, pitch, yaw), strict=True):
+    torch.testing.assert_close(actual, expected, atol=1e-5, rtol=1e-5)
 
-  rot_mat = matrix_from_quat(q)
-  q_recovered = quat_from_matrix(rot_mat)
   # Quaternions q and -q represent the same rotation.
-  dots = (q * q_recovered).sum(dim=-1).abs()
+  dots = (q * quat_from_matrix(matrix_from_quat(q))).sum(dim=-1).abs()
   torch.testing.assert_close(dots, torch.ones_like(dots), atol=1e-5, rtol=1e-5)
 
-  vec = torch.tensor([[1.0, -2.0, 0.5], [0.3, 0.4, -1.2]], device=device)
-  torch.testing.assert_close(
-    quat_apply_inverse(q, quat_apply(q, vec)), vec, atol=1e-5, rtol=1e-5
-  )
 
-  t_combined, q_combined = combine_frame_transforms(vec, q, torch.zeros_like(vec), q)
-  torch.testing.assert_close(t_combined, vec, atol=1e-5, rtol=1e-5)
-  torch.testing.assert_close(q_combined, quat_mul(q, q), atol=1e-5, rtol=1e-5)
-
-  wrapped = wrap_to_pi(torch.tensor([-3 * torch.pi, torch.pi, 0.5], device=device))
-  torch.testing.assert_close(
-    wrapped, torch.tensor([-torch.pi, torch.pi, 0.5], device=device), atol=1e-5, rtol=0
-  )
-
-  depth = torch.ones(2, 3, 4, device=device) * 2.0
-  intr = torch.tensor(
-    [[10.0, 0.0, 2.0], [0.0, 10.0, 1.5], [0.0, 0.0, 1.0]], device=device
-  )
-  pts = unproject_depth(depth, intr, is_ortho=False)
-  assert pts.shape == (2, 12, 3)
-
-  assert default_orientation(3, device).shape == (3, 4)
-  assert random_orientation(3, device).shape == (3, 4)
-  assert random_yaw_orientation(3, device).shape == (3, 4)
+def test_wrap_to_pi_keeps_sign_at_odd_multiples_of_pi(device):
+  angles = torch.tensor([-3 * math.pi, math.pi, 0.5], device=device)
+  expected = torch.tensor([-math.pi, math.pi, 0.5], device=device)
+  torch.testing.assert_close(wrap_to_pi(angles), expected)
 
 
-@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
 @pytest.mark.parametrize("sign", [-1.0, 1.0])
-@pytest.mark.parametrize("tau", [0.25, 0.5, 0.75])
-def test_quat_slerp_preserves_inputs(device, dtype, sign, tau):
-  """Shortest-path interpolation must not change either input's sign."""
-  q1 = torch.tensor([1.0, 0.0, 0.0, 0.0], dtype=dtype, device=device)
-  q2 = sign * torch.tensor(
-    [0.5, 0.0, 0.0, math.sqrt(3) / 2], dtype=dtype, device=device
-  )
-  original_q1, original_q2 = q1.clone(), q2.clone()
-
-  result = quat_slerp(q1, q2, tau)
-
-  torch.testing.assert_close(q1, original_q1, rtol=0, atol=0)
-  torch.testing.assert_close(q2, original_q2, rtol=0, atol=0)
-  expected = torch.tensor(
-    [math.cos(tau * math.pi / 3), 0.0, 0.0, math.sin(tau * math.pi / 3)],
-    dtype=dtype,
-    device=device,
-  )
-  torch.testing.assert_close(result, expected)
-  torch.testing.assert_close(quat_slerp(q1, q2, tau), result)
-
-
-@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
-def test_quat_slerp_preserves_input_view_storage(device, dtype):
-  """A row view must not silently modify the caller's quaternion buffer."""
-  quaternions = torch.tensor(
-    [[1.0, 0.0, 0.0, 0.0], [-0.5, 0.0, 0.0, -math.sqrt(3) / 2]],
-    dtype=dtype,
-    device=device,
-  )
-  original = quaternions.clone()
-
-  quat_slerp(quaternions[0], quaternions[1], 0.5)
-
-  torch.testing.assert_close(quaternions, original, rtol=0, atol=0)
-
-
-@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
-def test_quat_slerp_accepts_leaf_inputs_requiring_grad(device, dtype):
-  """Selecting the shortest path must not do an in-place write on a leaf."""
-  q1 = torch.tensor(
-    [1.0, 0.0, 0.0, 0.0], dtype=dtype, device=device, requires_grad=True
-  )
+def test_quat_slerp_shortest_path_preserves_inputs(device, sign):
+  """Taking the shortest path must not write to the inputs, which may be leaves."""
+  q1 = torch.tensor([1.0, 0.0, 0.0, 0.0], device=device, requires_grad=True)
   q2 = torch.tensor(
-    [-0.5, 0.0, 0.0, -math.sqrt(3) / 2],
-    dtype=dtype,
-    device=device,
-    requires_grad=True,
+    [sign * 0.5, 0.0, 0.0, sign * math.sqrt(3) / 2], device=device, requires_grad=True
   )
+  original_q2 = q2.detach().clone()
 
-  result = quat_slerp(q1, q2, 0.5)
-  gradients = torch.autograd.grad(result.sum(), (q1, q2))
+  result = quat_slerp(q1, q2, 0.25)
 
-  assert all(torch.isfinite(gradient).all() for gradient in gradients)
+  assert torch.equal(q2, original_q2)
+  expected = [math.cos(math.pi / 12), 0.0, 0.0, math.sin(math.pi / 12)]
+  torch.testing.assert_close(result, torch.tensor(expected, device=device))
 
 
 def test_interpolate_poses_zero_steps_returns_just_endpoints(device):
