@@ -671,6 +671,8 @@ axis-aligned box mesh, was counted as a hit, so the grid landed on the extended
 face plane outside the geom.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">BuiltinPdActuator</span></code> now sends position and velocity targets to the right
 elements when <code class="docutils literal notranslate"><span class="pre">EntityCfg.sort_actuators=True</span></code>. Contribution by &#64;saikishor.</p></li>
+<li><p>Pinhole ray patterns created from an intrinsic matrix now respect both focal
+lengths and an off-center principal point.</p></li>
 <li><p>Observations no longer read sensor data cached before the <code class="docutils literal notranslate"><span class="pre">forward()</span></code> at the
 end of <code class="docutils literal notranslate"><span class="pre">step()</span></code>, which made contact observations depend on whether another
 environment reset that step. The simulation now invalidates sensor caches

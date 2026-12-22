@@ -1846,13 +1846,15 @@ via factory methods like from_mujoco_camera() or from_intrinsic_matrix().</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>intrinsic_matrix</strong> – Flattened 3x3 intrinsic matrix.</p></li>
+<li><p><strong>intrinsic_matrix</strong> – Flattened 3x3 intrinsic matrix with focal lengths and
+principal point in pixels, using image coordinates measured from the
+top-left image edge.</p></li>
 <li><p><strong>width</strong> – Image width in pixels.</p></li>
 <li><p><strong>height</strong> – Image height in pixels.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>Config with fovy computed from the intrinsic matrix.</p>
+<dd class="field-even"><p>Config with calibrated ray directions and fovy computed from fy.</p>
 </dd>
 </dl>
 </dd></dl>
