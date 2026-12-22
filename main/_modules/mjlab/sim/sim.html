@@ -620,6 +620,13 @@ document.write(`
 <span class="sd">  worlds converge. Requires CUDA 12.4 or newer.</span>
 
 <span class="sd">  If None, use the MuJoCo Warp default.&quot;&quot;&quot;</span>
+  <span class="n">render_backend</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;warp&quot;</span><span class="p">,</span> <span class="s2">&quot;optix&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;warp&quot;</span>
+<span class="w">  </span><span class="sd">&quot;&quot;&quot;Ray-casting backend for cameras and raycast sensors.</span>
+
+<span class="sd">  ``&quot;optix&quot;`` uses OptiX hardware ray tracing and needs the ``warp-optix`` package</span>
+<span class="sd">  (``mujoco-warp[optix]``, Python 3.12) and an OptiX-capable GPU. If it is unavailable</span>
+<span class="sd">  MuJoCo Warp warns and falls back to ``&quot;warp&quot;``. OptiX launches cannot be captured in</span>
+<span class="sd">  CUDA graphs, so the sense step runs without one.&quot;&quot;&quot;</span>
   <span class="n">ls_parallel</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
 <span class="w">  </span><span class="sd">&quot;&quot;&quot;Deprecated and ignored. Parallel linesearch was removed in MuJoCo Warp 3.10.&quot;&quot;&quot;</span>
   <span class="n">mujoco</span><span class="p">:</span> <span class="n">MujocoCfg</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="n">MujocoCfg</span><span class="p">)</span>
@@ -835,7 +842,11 @@ document.write(`
         <span class="k">with</span> <span class="n">wp</span><span class="o">.</span><span class="n">ScopedCapture</span><span class="p">()</span> <span class="k">as</span> <span class="n">capture</span><span class="p">:</span>
           <span class="n">mjwarp</span><span class="o">.</span><span class="n">reset_data</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">wp_model</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">wp_data</span><span class="p">,</span> <span class="n">reset</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_reset_mask_wp</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">reset_graph</span> <span class="o">=</span> <span class="n">capture</span><span class="o">.</span><span class="n">graph</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sensor_context</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="c1"># OptiX launches cannot be captured in a CUDA graph.</span>
+        <span class="k">if</span> <span class="p">(</span>
+          <span class="bp">self</span><span class="o">.</span><span class="n">_sensor_context</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+          <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sensor_context</span><span class="o">.</span><span class="n">render_context</span><span class="o">.</span><span class="n">backend</span> <span class="o">!=</span> <span class="s2">&quot;optix&quot;</span>
+        <span class="p">):</span>
           <span class="k">with</span> <span class="n">wp</span><span class="o">.</span><span class="n">ScopedCapture</span><span class="p">()</span> <span class="k">as</span> <span class="n">capture</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_sense_kernel</span><span class="p">()</span>
           <span class="bp">self</span><span class="o">.</span><span class="n">sense_graph</span> <span class="o">=</span> <span class="n">capture</span><span class="o">.</span><span class="n">graph</span></div>

@@ -418,12 +418,14 @@ document.write(`
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
+<span class="kn">import</span><span class="w"> </span><span class="nn">contextlib</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">warnings</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sequence</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Generator</span><span class="p">,</span> <span class="n">Sequence</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Literal</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">mujoco</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">mujoco_warp</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">mjwarp</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">warp</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">wp</span>
 
@@ -452,6 +454,40 @@ document.write(`
 <span class="n">_RAY_FIELDS</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">({</span><span class="s2">&quot;cam_fovy&quot;</span><span class="p">,</span> <span class="s2">&quot;cam_intrinsic&quot;</span><span class="p">})</span>
 
 
+<span class="c1"># Room for robots to move away from their spawn points, in meters.</span>
+<span class="n">_OPTIX_CELL_MARGIN</span> <span class="o">=</span> <span class="mf">20.0</span>
+
+
+<span class="nd">@contextlib</span><span class="o">.</span><span class="n">contextmanager</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_optix_cell_extent</span><span class="p">(</span>
+  <span class="n">mj_model</span><span class="p">:</span> <span class="n">mujoco</span><span class="o">.</span><span class="n">MjModel</span><span class="p">,</span> <span class="n">env_origins</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Generator</span><span class="p">[</span><span class="kc">None</span><span class="p">]:</span>
+<span class="w">  </span><span class="sd">&quot;&quot;&quot;Temporarily enlarge ``stat.extent`` so each OptiX cell holds its whole world.</span>
+
+<span class="sd">  MuJoCo Warp gives every world a cell reaching ``4 * stat.extent`` from the origin.</span>
+<span class="sd">  Geoms outside it go missing or land in another world&#39;s cell, which can crash. The</span>
+<span class="sd">  camera clipping planes also scale with the extent, so they are scaled back.</span>
+<span class="sd">  &quot;&quot;&quot;</span>
+  <span class="n">mj_data</span> <span class="o">=</span> <span class="n">mujoco</span><span class="o">.</span><span class="n">MjData</span><span class="p">(</span><span class="n">mj_model</span><span class="p">)</span>
+  <span class="n">mujoco</span><span class="o">.</span><span class="n">mj_forward</span><span class="p">(</span><span class="n">mj_model</span><span class="p">,</span> <span class="n">mj_data</span><span class="p">)</span>
+  <span class="n">bounded</span> <span class="o">=</span> <span class="n">mj_model</span><span class="o">.</span><span class="n">geom_type</span> <span class="o">!=</span> <span class="n">mujoco</span><span class="o">.</span><span class="n">mjtGeom</span><span class="o">.</span><span class="n">mjGEOM_PLANE</span>
+  <span class="n">reach</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">mj_data</span><span class="o">.</span><span class="n">geom_xpos</span><span class="p">)</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span> <span class="o">+</span> <span class="n">mj_model</span><span class="o">.</span><span class="n">geom_rbound</span>
+  <span class="n">half_size</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">reach</span><span class="p">[</span><span class="n">bounded</span><span class="p">]</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">initial</span><span class="o">=</span><span class="mf">0.0</span><span class="p">))</span> <span class="o">+</span> <span class="n">_OPTIX_CELL_MARGIN</span>
+  <span class="k">if</span> <span class="n">env_origins</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">half_size</span> <span class="o">+=</span> <span class="nb">float</span><span class="p">(</span><span class="n">env_origins</span><span class="o">.</span><span class="n">abs</span><span class="p">()</span><span class="o">.</span><span class="n">max</span><span class="p">())</span>
+
+  <span class="n">stat</span><span class="p">,</span> <span class="n">clip</span> <span class="o">=</span> <span class="n">mj_model</span><span class="o">.</span><span class="n">stat</span><span class="p">,</span> <span class="n">mj_model</span><span class="o">.</span><span class="n">vis</span><span class="o">.</span><span class="n">map</span>
+  <span class="n">original</span> <span class="o">=</span> <span class="p">(</span><span class="n">stat</span><span class="o">.</span><span class="n">extent</span><span class="p">,</span> <span class="n">clip</span><span class="o">.</span><span class="n">znear</span><span class="p">,</span> <span class="n">clip</span><span class="o">.</span><span class="n">zfar</span><span class="p">)</span>
+  <span class="n">scale</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="mf">1.0</span><span class="p">,</span> <span class="n">half_size</span> <span class="o">/</span> <span class="p">(</span><span class="mf">4.0</span> <span class="o">*</span> <span class="n">stat</span><span class="o">.</span><span class="n">extent</span><span class="p">))</span>
+  <span class="n">stat</span><span class="o">.</span><span class="n">extent</span> <span class="o">*=</span> <span class="n">scale</span>
+  <span class="n">clip</span><span class="o">.</span><span class="n">znear</span> <span class="o">/=</span> <span class="n">scale</span>
+  <span class="n">clip</span><span class="o">.</span><span class="n">zfar</span> <span class="o">/=</span> <span class="n">scale</span>
+  <span class="k">try</span><span class="p">:</span>
+    <span class="k">yield</span>
+  <span class="k">finally</span><span class="p">:</span>
+    <span class="n">stat</span><span class="o">.</span><span class="n">extent</span><span class="p">,</span> <span class="n">clip</span><span class="o">.</span><span class="n">znear</span><span class="p">,</span> <span class="n">clip</span><span class="o">.</span><span class="n">zfar</span> <span class="o">=</span> <span class="n">original</span>
+
+
 <div class="viewcode-block" id="SensorContext">
 <a class="viewcode-back" href="../../../source/api/sensor.html#mjlab.sensor.SensorContext">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">SensorContext</span><span class="p">:</span>
@@ -472,8 +508,12 @@ document.write(`
     <span class="n">camera_sensors</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">CameraSensor</span><span class="p">],</span>
     <span class="n">raycast_sensors</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">RayCastSensor</span><span class="p">],</span>
     <span class="n">device</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">backend</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;warp&quot;</span><span class="p">,</span> <span class="s2">&quot;optix&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;warp&quot;</span><span class="p">,</span>
+    <span class="n">env_origins</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
   <span class="p">):</span>
     <span class="bp">self</span><span class="o">.</span><span class="n">_model</span> <span class="o">=</span> <span class="n">model</span>
+    <span class="bp">self</span><span class="o">.</span><span class="n">_backend</span> <span class="o">=</span> <span class="n">backend</span>
+    <span class="bp">self</span><span class="o">.</span><span class="n">_env_origins</span> <span class="o">=</span> <span class="n">env_origins</span>
     <span class="bp">self</span><span class="o">.</span><span class="n">_data</span> <span class="o">=</span> <span class="n">data</span>
     <span class="bp">self</span><span class="o">.</span><span class="n">wp_device</span> <span class="o">=</span> <span class="n">wp</span><span class="o">.</span><span class="n">get_device</span><span class="p">(</span><span class="n">device</span><span class="p">)</span>
 
@@ -754,7 +794,12 @@ document.write(`
       <span class="n">enabled_geom_groups</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">raycast_geom_groups</span><span class="p">)</span>
       <span class="n">cam_active</span> <span class="o">=</span> <span class="p">[</span><span class="kc">False</span><span class="p">]</span> <span class="o">*</span> <span class="n">ncam</span>
 
-    <span class="k">with</span> <span class="n">wp</span><span class="o">.</span><span class="n">ScopedDevice</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">wp_device</span><span class="p">):</span>
+    <span class="n">extent</span> <span class="o">=</span> <span class="p">(</span>
+      <span class="n">_optix_cell_extent</span><span class="p">(</span><span class="n">mj_model</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_env_origins</span><span class="p">)</span>
+      <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_backend</span> <span class="o">==</span> <span class="s2">&quot;optix&quot;</span>
+      <span class="k">else</span> <span class="n">contextlib</span><span class="o">.</span><span class="n">nullcontext</span><span class="p">()</span>
+    <span class="p">)</span>
+    <span class="k">with</span> <span class="n">extent</span><span class="p">,</span> <span class="n">wp</span><span class="o">.</span><span class="n">ScopedDevice</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">wp_device</span><span class="p">):</span>
       <span class="bp">self</span><span class="o">.</span><span class="n">_ctx</span> <span class="o">=</span> <span class="n">mjwarp</span><span class="o">.</span><span class="n">create_render_context</span><span class="p">(</span>
         <span class="n">mjm</span><span class="o">=</span><span class="n">mj_model</span><span class="p">,</span>
         <span class="n">nworld</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_data</span><span class="o">.</span><span class="n">nworld</span><span class="p">,</span>
@@ -769,6 +814,7 @@ document.write(`
         <span class="n">render_seg</span><span class="o">=</span><span class="n">render_seg</span><span class="p">,</span>
         <span class="n">render_skybox</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
         <span class="n">background_color</span><span class="o">=</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">),</span>
+        <span class="n">backend</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_backend</span><span class="p">,</span>
       <span class="p">)</span>
 
     <span class="c1"># Cache address arrays from the render context. An adr value of -1 means that data</span>

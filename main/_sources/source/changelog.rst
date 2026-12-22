@@ -8,6 +8,8 @@ Upcoming version (not yet released)
 Added
 ^^^^^
 
+- Added ``SimulationCfg.render_backend`` to render cameras and raycast sensors with
+  OptiX (``"optix"``), and an ``optix`` extra that installs it (Python 3.12).
 - Added ``Entity.find_tendons_by_actuator_names()`` and
   ``Entity.find_sites_by_actuator_names()``, and a ``preserve_order`` argument to
   ``Entity.find_joints_by_actuator_names()``.
