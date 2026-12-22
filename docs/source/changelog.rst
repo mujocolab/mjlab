@@ -8,6 +8,9 @@ Upcoming version (not yet released)
 Added
 ^^^^^
 
+- Added ``Entity.find_tendons_by_actuator_names()`` and
+  ``Entity.find_sites_by_actuator_names()``, and a ``preserve_order`` argument to
+  ``Entity.find_joints_by_actuator_names()``.
 - Added ``play --checkpoint-file latest`` to load the last checkpoint of the newest
   local run. Contribution by @Kaweees.
 - Added ``GridPatternCfg.offset`` to shift the ray grid in frame-local XY.
@@ -17,6 +20,9 @@ Added
   kernels for Blackwell GPUs.
 - Added ``SimulationCfg.graph_conditional`` to toggle MuJoCo Warp's CUDA graph
   conditional nodes, which require CUDA 12.4 or newer.
+- Added ``SimulationCfg.nccdmax`` to set the number of convex collision detection
+  contacts allocated per world separately from ``nconmax``. Contribution by
+  @bd-pmorais.
 - ``RslRlBaseRunnerCfg.logger`` accepts the import path of an
   ``rsl_rl.utils.LogWriter`` subclass, e.g. ``"my_pkg.writers:MyLogWriter"``.
 - Added ``RewardManager.term_rewards`` and ``RewardManager.get_term()`` for the
@@ -25,10 +31,22 @@ Added
   fields to the exported ONNX metadata by overriding it, and
   ``MjlabOnPolicyRunner.export_onnx_on_save`` to export ONNX on every checkpoint.
   The velocity, manipulation and tracking runners now share this export path.
+- The Unitree G1 model limits ankle roll and pitch jointly, with fixed tendons that
+  model the coupled mechanical stops of the push-rod ankle.
 
 Changed
 ^^^^^^^
 
+- ``demo`` downloads its checkpoint and motion from a GitHub release instead of
+  Google Cloud Storage.
+- Removed deprecated TorchScript API usage across the codebase:
+
+  - ``LearnedMlpActuator`` now loads ``torch.export`` (``.pt2``) archives saved
+    with ``torch.export.save()`` instead of TorchScript files.
+  - ONNX policy export now uses PyTorch's default ``torch.export``-based exporter
+    with ``external_data=False`` instead of the legacy ``dynamo=False``
+    TorchScript exporter, and bumps ``onnxscript`` to ``>=0.7.2``.
+  - Removed ``@torch.jit.script`` decorators from ``mjlab.utils.lab_api.math``.
 - Upgraded MuJoCo and MuJoCo Warp to 4.0.1. mjlab now depends on ``mujoco-core``
   instead of ``mujoco``. To upgrade an existing environment, run
   ``uv sync --reinstall-package mujoco-core``: removing ``mujoco`` deletes files that
@@ -43,6 +61,8 @@ Changed
   config ``*_names_expr`` fields now match whole names, so ``"joint1"`` no longer
   matches ``joint10``. Keys in ``joint_pos``, ``joint_vel`` or ``posture_target`` that
   match no joint now raise. Contribution by @saikishor.
+- Tracking body velocity rewards rotate the reference by the anchor yaw offset and
+  are renamed from ``motion_global_body_*`` to ``motion_relative_body_*``.
 - Heightfield terrains now lay hfield rows along y and columns along x, as MuJoCo
   expects. Non-square sub-terrains are no longer stretched with flat patches off the
   terrain; square ones are mirrored across x=y for a given seed.
@@ -65,6 +85,10 @@ Changed
 Fixed
 ^^^^^
 
+- Joint actions now respect ``BaseActionCfg.preserve_order``.
+- Actions now only select targets driven by an actuator of their transmission type.
+- ``project_points()`` now keeps the leading dimension for a batch of one and
+  returns unbatched projections without an extra dimension.
 - YAM RGB and depth cube-lifting tasks now use separate experiment directories,
   ``yam_lift_cube_rgb`` and ``yam_lift_cube_depth``.
 - ``EntityData.gravity_vec_w`` now initializes from normalized model gravity, so
