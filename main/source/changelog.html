@@ -598,6 +598,10 @@ and site orientations as quaternions only, so <code class="docutils literal notr
 <code class="docutils literal notranslate"><span class="pre">EntityData</span></code> and the frame quaternions in <code class="docutils literal notranslate"><span class="pre">RayCastData</span></code> now come from these
 fields directly, so their sign can differ from before.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">CommandTerm._update_metrics</span></code> is now optional.</p></li>
+<li><p>The G1 and Go1 velocity, G1 tracking and cartpole task variants now log to separate
+experiment directories, e.g. <code class="docutils literal notranslate"><span class="pre">g1_velocity_flat</span></code> and <code class="docutils literal notranslate"><span class="pre">g1_velocity_rough</span></code>, so
+<code class="docutils literal notranslate"><span class="pre">latest</span></code> and <code class="docutils literal notranslate"><span class="pre">--agent.resume</span></code> no longer load another variant’s checkpoint. Runs
+under the old names need an explicit checkpoint path or a renamed directory.</p></li>
 <li><p>Removed <code class="docutils literal notranslate"><span class="pre">solmix</span></code> from <code class="docutils literal notranslate"><span class="pre">GeomCfg</span></code> and <code class="docutils literal notranslate"><span class="pre">CollisionCfg</span></code>. MuJoCo 4.1 removed the
 per-geom <code class="docutils literal notranslate"><span class="pre">solmix</span></code> attribute.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">demo</span></code> downloads its checkpoint and motion from a GitHub release instead of

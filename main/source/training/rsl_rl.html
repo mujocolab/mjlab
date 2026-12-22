@@ -520,7 +520,7 @@ pair so that training can be launched by name from the CLI.</p>
   <span class="n">task_id</span><span class="o">=</span><span class="s2">&quot;Mjlab-Velocity-Rough-Unitree-G1&quot;</span><span class="p">,</span>
   <span class="n">env_cfg</span><span class="o">=</span><span class="n">unitree_g1_rough_env_cfg</span><span class="p">(),</span>
   <span class="n">play_env_cfg</span><span class="o">=</span><span class="n">unitree_g1_rough_env_cfg</span><span class="p">(</span><span class="n">play</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
-  <span class="n">rl_cfg</span><span class="o">=</span><span class="n">unitree_g1_ppo_runner_cfg</span><span class="p">(),</span>
+  <span class="n">rl_cfg</span><span class="o">=</span><span class="n">unitree_g1_ppo_runner_cfg</span><span class="p">(</span><span class="n">terrain</span><span class="o">=</span><span class="s2">&quot;rough&quot;</span><span class="p">),</span>
   <span class="n">runner_cls</span><span class="o">=</span><span class="n">VelocityOnPolicyRunner</span><span class="p">,</span>
 <span class="p">)</span>
 </pre></div>
@@ -596,7 +596,7 @@ uv<span class="w"> </span>run<span class="w"> </span>play<span class="w"> </span
 
 <span class="c1"># From a local checkpoint.</span>
 uv<span class="w"> </span>run<span class="w"> </span>play<span class="w"> </span>Mjlab-Velocity-Flat-Unitree-G1<span class="w"> </span><span class="se">\</span>
-<span class="w">    </span>--checkpoint-file<span class="w"> </span>logs/rsl_rl/g1_velocity/2025-01-27_14-30-00/model_1000.pt
+<span class="w">    </span>--checkpoint-file<span class="w"> </span>logs/rsl_rl/g1_velocity_flat/2025-01-27_14-30-00/model_1000.pt
 
 <span class="c1"># From the last checkpoint of the newest local run.</span>
 uv<span class="w"> </span>run<span class="w"> </span>play<span class="w"> </span>Mjlab-Velocity-Flat-Unitree-G1<span class="w"> </span>--checkpoint-file<span class="w"> </span>latest
@@ -645,7 +645,7 @@ Unitree G1 velocity task shows a typical configuration:</p>
     <span class="n">RslRlPpoAlgorithmCfg</span><span class="p">,</span>
 <span class="p">)</span>
 
-<span class="k">def</span><span class="w"> </span><span class="nf">unitree_g1_ppo_runner_cfg</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">RslRlOnPolicyRunnerCfg</span><span class="p">:</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">unitree_g1_ppo_runner_cfg</span><span class="p">(</span><span class="n">terrain</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;rough&quot;</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">RslRlOnPolicyRunnerCfg</span><span class="p">:</span>
     <span class="k">return</span> <span class="n">RslRlOnPolicyRunnerCfg</span><span class="p">(</span>
         <span class="n">actor</span><span class="o">=</span><span class="n">RslRlModelCfg</span><span class="p">(</span>
             <span class="n">hidden_dims</span><span class="o">=</span><span class="p">(</span><span class="mi">512</span><span class="p">,</span> <span class="mi">256</span><span class="p">,</span> <span class="mi">128</span><span class="p">),</span>
@@ -671,7 +671,7 @@ Unitree G1 velocity task shows a typical configuration:</p>
             <span class="n">desired_kl</span><span class="o">=</span><span class="mf">0.01</span><span class="p">,</span>
             <span class="n">max_grad_norm</span><span class="o">=</span><span class="mf">1.0</span><span class="p">,</span>
         <span class="p">),</span>
-        <span class="n">experiment_name</span><span class="o">=</span><span class="s2">&quot;g1_velocity&quot;</span><span class="p">,</span>
+        <span class="n">experiment_name</span><span class="o">=</span><span class="sa">f</span><span class="s2">&quot;g1_velocity_</span><span class="si">{</span><span class="n">terrain</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">,</span>
         <span class="n">save_interval</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span>
         <span class="n">num_steps_per_env</span><span class="o">=</span><span class="mi">24</span><span class="p">,</span>
         <span class="n">max_iterations</span><span class="o">=</span><span class="mi">30_000</span><span class="p">,</span>
