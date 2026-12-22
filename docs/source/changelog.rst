@@ -105,6 +105,8 @@ Fixed
 - Domain randomization of body poses, centers of mass, masses and ``qpos0`` now keeps
   equality constraint anchors (``eq_data``) and tracking camera and light references
   per world. Previously every world used world 0's values.
+- ``--agent.resume`` with multiple GPUs now loads the latest previous run. The
+  checkpoint, including a W&B download, is now resolved once before the workers start.
 - Randomizing ``geom_size``, ``geom_pos``, ``geom_quat`` or ``site_pos`` in models
   with spatial tendons now recomputes tendon rest lengths and inverse weights, and
   randomizing ``site_pos`` or ``site_quat`` with site transmission actuators now
