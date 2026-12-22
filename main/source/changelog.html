@@ -716,6 +716,8 @@ clips reduced to two frames by cropping or resampling.</p></li>
 <code class="docutils literal notranslate"><span class="pre">asset_cfg.preserve_order=True</span></code>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">apply_body_impulse</span></code> now applies <code class="docutils literal notranslate"><span class="pre">body_point_offset</span></code> in the body frame, as
 documented, instead of the body’s principal inertia frame.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">play</span> <span class="pre">--no-terminations</span></code> no longer raises for tasks that use
+<code class="docutils literal notranslate"><span class="pre">termination_curriculum</span></code> <a class="extlink-issue reference external" href="https://github.com/mujocolab/mjlab/issues/1272">#1272</a>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">NoiseModelWithAdditiveBias</span></code> no longer crashes on the first reset when
 <code class="docutils literal notranslate"><span class="pre">bias_noise_cfg</span></code> has per-dimension (tuple) ranges.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">export-scene</span></code> and <code class="docutils literal notranslate"><span class="pre">Scene.write</span></code> once again copy entity mesh files into
