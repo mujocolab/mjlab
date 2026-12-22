@@ -13,7 +13,8 @@ Added
   ``Entity.find_joints_by_actuator_names()``.
 - Added ``play --checkpoint-file latest`` to load the last checkpoint of the newest
   local run. Contribution by @Kaweees.
-- Added ``GridPatternCfg.offset`` to shift the ray grid in frame-local XY.
+- Added ``GridPatternCfg.offset`` to shift the ray grid in the local frame. A positive
+  ``z`` lets a height scan see terrain above the frame.
 - ``GridPatternCfg.resolution`` accepts a per-axis ``(x, y)`` tuple.
 - Added a ``cu126`` extra (``uv sync --extra cu126``) that installs torch built for
   CUDA 12.6, for machines whose NVIDIA driver is older than 580. It does not include

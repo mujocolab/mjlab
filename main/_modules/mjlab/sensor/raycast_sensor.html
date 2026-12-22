@@ -479,8 +479,14 @@ document.write(`
   <span class="n">resolution</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mf">0.1</span>
 <span class="w">  </span><span class="sd">&quot;&quot;&quot;Spacing between rays in meters, either shared or per axis as ``(x, y)``.&quot;&quot;&quot;</span>
 
-  <span class="n">offset</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span>
-<span class="w">  </span><span class="sd">&quot;&quot;&quot;Grid center offset in frame-local XY (meters), rotated by ``ray_alignment``.&quot;&quot;&quot;</span>
+  <span class="n">offset</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">|</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span>
+<span class="w">  </span><span class="sd">&quot;&quot;&quot;Grid center offset in frame-local ``(x, y)`` or ``(x, y, z)`` (meters),</span>
+<span class="sd">  rotated by ``ray_alignment``.</span>
+
+<span class="sd">  A positive ``z`` starts the rays above the frame, so a downward scan sees terrain</span>
+<span class="sd">  higher than the frame origin. ``distances`` count from the raised origins, while</span>
+<span class="sd">  ``height_scan`` still measures from the frame.</span>
+<span class="sd">  &quot;&quot;&quot;</span>
 
   <span class="n">direction</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="o">-</span><span class="mf">1.0</span><span class="p">)</span>
 <span class="w">  </span><span class="sd">&quot;&quot;&quot;Ray direction in frame-local coordinates.&quot;&quot;&quot;</span>
@@ -501,7 +507,8 @@ document.write(`
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="k">del</span> <span class="n">mj_model</span>  <span class="c1"># Unused for grid pattern</span>
     <span class="n">size_x</span><span class="p">,</span> <span class="n">size_y</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">size</span>
-    <span class="n">center_x</span><span class="p">,</span> <span class="n">center_y</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">offset</span>
+    <span class="n">center_x</span><span class="p">,</span> <span class="n">center_y</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">offset</span><span class="p">[:</span><span class="mi">2</span><span class="p">]</span>
+    <span class="n">center_z</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">offset</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">offset</span><span class="p">)</span> <span class="o">==</span> <span class="mi">3</span> <span class="k">else</span> <span class="mf">0.0</span>
     <span class="n">res</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">resolution</span>
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">res</span><span class="p">,</span> <span class="p">(</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">)):</span>
       <span class="n">res</span> <span class="o">=</span> <span class="p">(</span><span class="n">res</span><span class="p">,</span> <span class="n">res</span><span class="p">)</span>
@@ -519,6 +526,7 @@ document.write(`
     <span class="n">local_offsets</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="n">num_rays</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="n">device</span><span class="o">=</span><span class="n">device</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
     <span class="n">local_offsets</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="n">grid_x</span><span class="o">.</span><span class="n">flatten</span><span class="p">()</span> <span class="o">+</span> <span class="n">center_x</span>
     <span class="n">local_offsets</span><span class="p">[:,</span> <span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="n">grid_y</span><span class="o">.</span><span class="n">flatten</span><span class="p">()</span> <span class="o">+</span> <span class="n">center_y</span>
+    <span class="n">local_offsets</span><span class="p">[:,</span> <span class="mi">2</span><span class="p">]</span> <span class="o">=</span> <span class="n">center_z</span>
 
     <span class="c1"># All rays share the same direction for grid pattern.</span>
     <span class="n">direction</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">tensor</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">direction</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="n">device</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
@@ -858,11 +866,13 @@ document.write(`
 <span class="w">  </span><span class="sd">&quot;&quot;&quot;Ray pattern configuration. Defaults to GridPatternCfg.&quot;&quot;&quot;</span>
 
   <span class="n">ray_alignment</span><span class="p">:</span> <span class="n">RayAlignment</span> <span class="o">=</span> <span class="s2">&quot;base&quot;</span>
-<span class="w">  </span><span class="sd">&quot;&quot;&quot;How rays are oriented relative to the frame. Controls direction only;</span>
-<span class="sd">  the ray origin is always the physical frame position (``site_xpos`` /</span>
-<span class="sd">  ``geom_xpos`` / ``body_xpos``).</span>
+<span class="w">  </span><span class="sd">&quot;&quot;&quot;How rays are oriented relative to the frame. The rotation applies to the</span>
+<span class="sd">  ray directions and to the pattern&#39;s local origin offsets (such as</span>
+<span class="sd">  ``GridPatternCfg.offset``); the frame itself is always at its physical</span>
+<span class="sd">  position (``site_xpos`` / ``geom_xpos`` / ``body_xpos``).</span>
 
-<span class="sd">  - &quot;base&quot;: Full rotation (default). Rays rotate with the body.</span>
+<span class="sd">  - &quot;base&quot;: Full rotation (default). Rays rotate with the body, and a raised</span>
+<span class="sd">    grid origin swings with pitch and roll like a lever arm.</span>
 <span class="sd">  - &quot;yaw&quot;: Yaw only, ignores pitch/roll (good for height maps).</span>
 <span class="sd">  - &quot;world&quot;: Fixed in world frame, rays always point the same direction.</span>
 <span class="sd">  &quot;&quot;&quot;</span>

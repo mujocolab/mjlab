@@ -562,7 +562,8 @@ document.write(`
 <code class="docutils literal notranslate"><span class="pre">Entity.find_joints_by_actuator_names()</span></code>.</p></li>
 <li><p>Added <code class="docutils literal notranslate"><span class="pre">play</span> <span class="pre">--checkpoint-file</span> <span class="pre">latest</span></code> to load the last checkpoint of the newest
 local run. Contribution by &#64;Kaweees.</p></li>
-<li><p>Added <code class="docutils literal notranslate"><span class="pre">GridPatternCfg.offset</span></code> to shift the ray grid in frame-local XY.</p></li>
+<li><p>Added <code class="docutils literal notranslate"><span class="pre">GridPatternCfg.offset</span></code> to shift the ray grid in the local frame. A positive
+<code class="docutils literal notranslate"><span class="pre">z</span></code> lets a height scan see terrain above the frame.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">GridPatternCfg.resolution</span></code> accepts a per-axis <code class="docutils literal notranslate"><span class="pre">(x,</span> <span class="pre">y)</span></code> tuple.</p></li>
 <li><p>Added a <code class="docutils literal notranslate"><span class="pre">cu126</span></code> extra (<code class="docutils literal notranslate"><span class="pre">uv</span> <span class="pre">sync</span> <span class="pre">--extra</span> <span class="pre">cu126</span></code>) that installs torch built for
 CUDA 12.6, for machines whose NVIDIA driver is older than 580. It does not include

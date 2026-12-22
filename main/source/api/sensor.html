@@ -1645,11 +1645,13 @@ excluded independently when <code class="docutils literal notranslate"><span cla
 <dl class="py attribute">
 <dt class="sig sig-object py" id="mjlab.sensor.RayCastSensorCfg.ray_alignment">
 <span class="sig-name descname"><span class="pre">ray_alignment</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">RayAlignment</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'base'</span></em><a class="headerlink" href="#mjlab.sensor.RayCastSensorCfg.ray_alignment" title="Link to this definition">#</a></dt>
-<dd><p>How rays are oriented relative to the frame. Controls direction only;
-the ray origin is always the physical frame position (<code class="docutils literal notranslate"><span class="pre">site_xpos</span></code> /
-<code class="docutils literal notranslate"><span class="pre">geom_xpos</span></code> / <code class="docutils literal notranslate"><span class="pre">body_xpos</span></code>).</p>
+<dd><p>How rays are oriented relative to the frame. The rotation applies to the
+ray directions and to the pattern’s local origin offsets (such as
+<code class="docutils literal notranslate"><span class="pre">GridPatternCfg.offset</span></code>); the frame itself is always at its physical
+position (<code class="docutils literal notranslate"><span class="pre">site_xpos</span></code> / <code class="docutils literal notranslate"><span class="pre">geom_xpos</span></code> / <code class="docutils literal notranslate"><span class="pre">body_xpos</span></code>).</p>
 <ul class="simple">
-<li><p>“base”: Full rotation (default). Rays rotate with the body.</p></li>
+<li><p>“base”: Full rotation (default). Rays rotate with the body, and a raised
+grid origin swings with pitch and roll like a lever arm.</p></li>
 <li><p>“yaw”: Yaw only, ignores pitch/roll (good for height maps).</p></li>
 <li><p>“world”: Fixed in world frame, rays always point the same direction.</p></li>
 </ul>
@@ -1771,8 +1773,12 @@ the ray origin is always the physical frame position (<code class="docutils lite
 
 <dl class="py attribute">
 <dt class="sig sig-object py" id="mjlab.sensor.GridPatternCfg.offset">
-<span class="sig-name descname"><span class="pre">offset</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple" title="(in Python v3.15)"><span class="pre">tuple</span></a><span class="p"><span class="pre">[</span></span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a><span class="p"><span class="pre">]</span></span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">(0.0,</span> <span class="pre">0.0)</span></em><a class="headerlink" href="#mjlab.sensor.GridPatternCfg.offset" title="Link to this definition">#</a></dt>
-<dd><p>Grid center offset in frame-local XY (meters), rotated by <code class="docutils literal notranslate"><span class="pre">ray_alignment</span></code>.</p>
+<span class="sig-name descname"><span class="pre">offset</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple" title="(in Python v3.15)"><span class="pre">tuple</span></a><span class="p"><span class="pre">[</span></span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple" title="(in Python v3.15)"><span class="pre">tuple</span></a><span class="p"><span class="pre">[</span></span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a><span class="p"><span class="pre">]</span></span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">(0.0,</span> <span class="pre">0.0)</span></em><a class="headerlink" href="#mjlab.sensor.GridPatternCfg.offset" title="Link to this definition">#</a></dt>
+<dd><p>Grid center offset in frame-local <code class="docutils literal notranslate"><span class="pre">(x,</span> <span class="pre">y)</span></code> or <code class="docutils literal notranslate"><span class="pre">(x,</span> <span class="pre">y,</span> <span class="pre">z)</span></code> (meters),
+rotated by <code class="docutils literal notranslate"><span class="pre">ray_alignment</span></code>.</p>
+<p>A positive <code class="docutils literal notranslate"><span class="pre">z</span></code> starts the rays above the frame, so a downward scan sees terrain
+higher than the frame origin. <code class="docutils literal notranslate"><span class="pre">distances</span></code> count from the raised origins, while
+<code class="docutils literal notranslate"><span class="pre">height_scan</span></code> still measures from the frame.</p>
 </dd></dl>
 
 <dl class="py attribute">

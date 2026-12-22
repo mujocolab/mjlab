@@ -640,6 +640,19 @@ The frame can be a body, site, or geom on any entity.</p>
 </div>
 <p><code class="docutils literal notranslate"><span class="pre">exclude_parent_body</span></code> (default <code class="docutils literal notranslate"><span class="pre">True</span></code>) prevents rays from hitting
 the body to which the sensor is attached.</p>
+<p>Grid rays start at the frame origin, so a downward scan attached to a
+robot base cannot see terrain higher than the base, such as stairs or a
+steep slope ahead: those rays start inside the terrain. Give the grid
+offset a <code class="docutils literal notranslate"><span class="pre">z</span></code> to start the rays above the frame:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">GridPatternCfg</span><span class="p">(</span><span class="n">size</span><span class="o">=</span><span class="p">(</span><span class="mf">1.6</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">),</span> <span class="n">resolution</span><span class="o">=</span><span class="mf">0.1</span><span class="p">,</span> <span class="n">offset</span><span class="o">=</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">))</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">height_scan</span></code> still reports the frame height above each hit, negative
+where the terrain is higher than the frame. <code class="docutils literal notranslate"><span class="pre">distances</span></code> and
+<code class="docutils literal notranslate"><span class="pre">max_distance</span></code> count from the raised origins. The rays then also cross
+bodies above the frame, so limit <code class="docutils literal notranslate"><span class="pre">include_geom_groups</span></code> to the terrain.
+Use <code class="docutils literal notranslate"><span class="pre">ray_alignment=&quot;yaw&quot;</span></code> for height maps: with <code class="docutils literal notranslate"><span class="pre">&quot;base&quot;</span></code> the raised
+origins swing with the body’s pitch and roll.</p>
 </section>
 <section id="ray-alignment">
 <h2>Ray alignment<a class="headerlink" href="#ray-alignment" title="Link to this heading">#</a></h2>
