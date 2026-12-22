@@ -109,9 +109,7 @@ def _render(env: ManagerBasedRlEnv, scene: MjlabViserScene) -> int:
   """Draw a frame and return how many meshes it baked."""
   server = cast(_Server, scene.server)
   baked = server.scene.baked
-  xpos = env.sim.data.xpos.cpu().numpy()
-  xmat = env.sim.data.xmat.cpu().numpy()
-  scene.update_from_arrays(xpos, xmat, env_idx=0)
+  scene.update(env.sim.data, env_idx=0)
   return server.scene.baked - baked
 
 

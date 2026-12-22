@@ -1104,27 +1104,15 @@ def _qualified_slot_geom_name(entity_prefix: str, template_geom_name: str) -> st
   return f"{entity_prefix}{template_geom_name}"
 
 
-def _add_hull_sites(
+def _request_variant_hulls(
   spec: mujoco.MjSpec,
   variant_info: list[tuple[str, VariantMetadata]],
-) -> list[mujoco.MjsSite]:
-  """Add a mesh site for each variant collision mesh no collision geom uses.
+) -> None:
+  """Request convex hulls for every variant's collision meshes.
 
-  MuJoCo builds a mesh's convex hull and polygons, which collision reads, only
-  for meshes that a collision geom, a mesh site or convex inertia uses. Slot
-  geoms use variant 0's meshes, so the other variants' collision meshes would
-  have none. Convex inertia would also move the mesh frame. Sites neither
-  collide nor carry mass, and they go on the last body so that no existing site
-  id changes. Returns the added sites.
+  MuJoCo only builds the hulls that collision reads for meshes used by a collision
+  geom, and slot geoms only use variant 0's meshes.
   """
-  mesh_type = mujoco.mjtGeom.mjGEOM_MESH
-  hulled = {
-    g.meshname
-    for g in spec.geoms
-    if g.type == mesh_type and (g.contype or g.conaffinity)
-  }
-  last_body = spec.bodies[-1]
-  sites: list[mujoco.MjsSite] = []
   for entity_prefix, metadata in variant_info:
     for variant_name, slot_specs in zip(
       metadata.variant_names, metadata.variant_slot_specs, strict=True
@@ -1132,19 +1120,9 @@ def _add_hull_sites(
       for slot, gspec in zip(metadata.slots, slot_specs, strict=True):
         if gspec is None or slot.key.role != "collision":
           continue
-        mesh_name = _qualified_mesh_name(entity_prefix, variant_name, gspec.mesh_name)
-        if mesh_name in hulled:
-          continue
-        hulled.add(mesh_name)
-        site = last_body.add_site()
-        site.name = f"mjlab/hull/{mesh_name}"
-        site.type = mesh_type
-        site.meshname = mesh_name
-        # Hidden by default and transparent if a site group is turned on.
-        site.group = mujoco.mjNGROUP - 1
-        site.rgba = (1.0, 1.0, 1.0, 0.0)
-        sites.append(site)
-  return sites
+        spec.mesh(
+          _qualified_mesh_name(entity_prefix, variant_name, gspec.mesh_name)
+        ).needhull = True
 
 
 def _populate_dependent_fields(
@@ -1378,12 +1356,8 @@ def build_variant_model(
     model, and per-entity world-to-variant mappings.
   """
   spec = spec.copy()
-  hull_sites = _add_hull_sites(spec, variant_info)
+  _request_variant_hulls(spec, variant_info)
   model = spec.compile()
-  # The hulls are built. Not every viewer draws mesh sites, so make them spheres.
-  hull_site_ids = [s.id for s in hull_sites]
-  model.site_type[hull_site_ids] = mujoco.mjtGeom.mjGEOM_SPHERE
-  model.site_dataid[hull_site_ids] = -1
   if configure_model is not None:
     configure_model(model)
 

@@ -563,6 +563,21 @@ def test_pinhole_from_intrinsic_matrix():
   assert cfg.height == height
 
 
+def test_pinhole_rays_preserve_calibrated_intrinsics():
+  """Unequal focal lengths and an off-center principal point survive."""
+  cfg = PinholeCameraPatternCfg.from_intrinsic_matrix(
+    [4.0, 0.0, 0.5, 0.0, 2.0, 1.5, 0.0, 0.0, 1.0], width=3, height=2
+  )
+  _, directions = cfg.generate_rays(None, "cpu")
+
+  # Slopes recover the image-plane coordinates before normalization.
+  slopes = directions[:, :2] / -directions[:, 2:]
+  expected = torch.tensor(
+    [[0.0, 0.5], [0.25, 0.5], [0.5, 0.5], [0.0, 0.0], [0.25, 0.0], [0.5, 0.0]]
+  )
+  torch.testing.assert_close(slopes, expected)
+
+
 def test_pinhole_from_mujoco_camera(device):
   """Verify pinhole pattern can be created from MuJoCo camera."""
   # XML with a camera that has explicit resolution, sensorsize, and focal.
@@ -967,6 +982,56 @@ def test_multi_frame_shapes(device):
   assert data.quat_w.shape == (2, 4)
   assert torch.allclose(data.pos_w, data.frame_pos_w[:, 0])
   assert torch.allclose(data.quat_w, data.frame_quat_w[:, 0])
+
+
+def test_frame_quat_w_matches_mujoco_quaternions(device):
+  """frame_quat_w is the body, site and geom quaternion MuJoCo Warp computes."""
+  xml = """
+    <mujoco>
+      <worldbody>
+        <body name="base" pos="0 0 2">
+          <freejoint name="free_joint"/>
+          <geom name="base_geom" type="box" size="0.2 0.1 0.05" euler="20 -35 70"
+            mass="1.0"/>
+          <site name="tip" pos="0.1 0 0" euler="-60 15 120"/>
+        </body>
+      </worldbody>
+    </mujoco>
+  """
+  cfg = RayCastSensorCfg(
+    name="scan",
+    frame=(
+      ObjRef(type="body", name="base", entity="robot"),
+      ObjRef(type="site", name="tip", entity="robot"),
+      ObjRef(type="geom", name="base_geom", entity="robot"),
+    ),
+    pattern=GridPatternCfg(size=(0.0, 0.0), resolution=0.1),
+    max_distance=5.0,
+  )
+  sim_cfg = SimulationCfg(mujoco=MujocoCfg(gravity=(0, 0, 0)), njmax=20)
+  scene, sim = make_scene_and_sim(device, xml, (cfg,), num_envs=2, sim_cfg=sim_cfg)
+
+  # The largest component is negative, so a round trip through a rotation matrix
+  # would flip the sign.
+  quat = torch.tensor([-0.8, 0.2, -0.5, 0.26], device=device)
+  sim.data.qpos[:, 3:7] = quat / quat.norm()
+  sim.forward()
+  sim.sense()
+
+  bid = sim.mj_model.body("robot/base").id
+  sid = sim.mj_model.site("robot/tip").id
+  gid = sim.mj_model.geom("robot/base_geom").id
+  expected = torch.stack(
+    [
+      sim.data.xquat[:, bid],
+      sim.data.site_xquat[:, sid],
+      sim.data.geom_xquat[:, gid],
+    ],
+    dim=1,
+  )
+  data = scene["scan"].data
+  assert torch.equal(data.frame_quat_w, expected)
+  assert torch.equal(data.quat_w, expected[:, 0])
 
 
 def test_multi_frame_heights(device):

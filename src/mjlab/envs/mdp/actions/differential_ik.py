@@ -13,7 +13,6 @@ from mjlab.managers.action_manager import ActionTerm, ActionTermCfg
 from mjlab.utils.lab_api.math import (
   apply_delta_pose,
   compute_pose_error,
-  quat_from_matrix,
 )
 from mjlab.utils.string import resolve_expr
 
@@ -292,13 +291,11 @@ class DifferentialIKAction(ActionTerm):
       quat = data.xquat[:, self._frame_id]
     elif self._frame_type == "site":
       pos = data.site_xpos[:, self._frame_id]
-      xmat = data.site_xmat[:, self._frame_id]
-      quat = quat_from_matrix(xmat)
+      quat = data.site_xquat[:, self._frame_id]
     else:
       assert self._frame_type == "geom"
       pos = data.geom_xpos[:, self._frame_id]
-      xmat = data.geom_xmat[:, self._frame_id]
-      quat = quat_from_matrix(xmat)
+      quat = data.geom_xquat[:, self._frame_id]
     return pos, quat
 
   def _compute_jacobian(self) -> None:

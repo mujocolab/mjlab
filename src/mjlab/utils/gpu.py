@@ -13,7 +13,7 @@ def select_gpus(
 
   This function treats the `gpu_ids` parameter as indices into the existing
   CUDA_VISIBLE_DEVICES environment variable. If CUDA_VISIBLE_DEVICES is not set,
-  it defaults to all available GPUs.
+  it defaults to all available GPUs, and falls back to CPU mode if there are none.
 
   Args:
     gpu_ids: Either a list of GPU indices (into CUDA_VISIBLE_DEVICES), "all", or None
@@ -43,6 +43,11 @@ def select_gpus(
     >>> os.environ["CUDA_VISIBLE_DEVICES"] = ""  # Empty CUDA_VISIBLE_DEVICES
     >>> select_gpus([0])
     (None, 0)
+
+    >>> del os.environ["CUDA_VISIBLE_DEVICES"]  # On a machine without CUDA GPUs
+    >>> select_gpus([0])
+    [WARNING]: No CUDA GPUs found. Falling back to CPU. This may be slow.
+    (None, 0)
   """
   # CPU mode requested explicitly.
   if gpu_ids is None:
@@ -67,6 +72,10 @@ def select_gpus(
     import torch.cuda
 
     available_gpus: list[GpuId] = list(range(torch.cuda.device_count()))
+    # No CUDA GPUs (e.g. macOS or a CPU-only machine) means CPU mode.
+    if not available_gpus:
+      print("[WARNING]: No CUDA GPUs found. Falling back to CPU. This may be slow.")
+      return None, 0
 
   # Map gpu_ids indices to actual GPU IDs.
   selected: list[GpuId]
