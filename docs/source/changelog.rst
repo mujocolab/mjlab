@@ -8,13 +8,13 @@ Upcoming version (not yet released)
 Added
 ^^^^^
 
+- Added ``Entity.find_tendons_by_actuator_names()`` and
+  ``Entity.find_sites_by_actuator_names()``, and a ``preserve_order`` argument to
+  ``Entity.find_joints_by_actuator_names()``.
 - Added ``play --checkpoint-file latest`` to load the last checkpoint of the newest
   local run. Contribution by @Kaweees.
-- Added ``GridPatternCfg.offset`` to shift the ray grid in frame-local XY.
-- ``GridPatternCfg.offset`` accepts an ``(x, y, z)`` tuple. A positive ``z`` starts
-  the rays above the frame, so a height scan sees terrain higher than the frame,
-  such as stairs or slopes ahead of the base, instead of starting inside it.
-  Contribution by @Michael-Jetson.
+- Added ``GridPatternCfg.offset`` to shift the ray grid in the local frame. A positive
+  ``z`` lets a height scan see terrain above the frame.
 - ``GridPatternCfg.resolution`` accepts a per-axis ``(x, y)`` tuple.
 - Added a ``cu126`` extra (``uv sync --extra cu126``) that installs torch built for
   CUDA 12.6, for machines whose NVIDIA driver is older than 580. It does not include
@@ -40,6 +40,14 @@ Changed
 
 - ``demo`` downloads its checkpoint and motion from a GitHub release instead of
   Google Cloud Storage.
+- Removed deprecated TorchScript API usage across the codebase:
+
+  - ``LearnedMlpActuator`` now loads ``torch.export`` (``.pt2``) archives saved
+    with ``torch.export.save()`` instead of TorchScript files.
+  - ONNX policy export now uses PyTorch's default ``torch.export``-based exporter
+    with ``external_data=False`` instead of the legacy ``dynamo=False``
+    TorchScript exporter, and bumps ``onnxscript`` to ``>=0.7.2``.
+  - Removed ``@torch.jit.script`` decorators from ``mjlab.utils.lab_api.math``.
 - Upgraded MuJoCo and MuJoCo Warp to 4.0.1. mjlab now depends on ``mujoco-core``
   instead of ``mujoco``. To upgrade an existing environment, run
   ``uv sync --reinstall-package mujoco-core``: removing ``mujoco`` deletes files that
@@ -78,6 +86,8 @@ Changed
 Fixed
 ^^^^^
 
+- Joint actions now respect ``BaseActionCfg.preserve_order``.
+- Actions now only select targets driven by an actuator of their transmission type.
 - ``project_points()`` now keeps the leading dimension for a batch of one and
   returns unbatched projections without an extra dimension.
 - YAM RGB and depth cube-lifting tasks now use separate experiment directories,

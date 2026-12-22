@@ -66,13 +66,9 @@ class GridPatternCfg:
   """Grid center offset in frame-local ``(x, y)`` or ``(x, y, z)`` (meters),
   rotated by ``ray_alignment``.
 
-  A positive ``z`` starts the rays above the frame, so a downward scan sees
-  terrain higher than the frame origin instead of starting inside it.
-  ``distances`` and ``max_distance`` count from the raised origins, while
-  ``height_scan`` still measures from the frame. The rays then also cross bodies
-  above the frame that ``exclude_parent_body`` does not skip, so limit
-  ``include_geom_groups`` to the terrain. Use ``ray_alignment="yaw"`` for height
-  maps: with ``"base"`` the raised origins tilt with the frame.
+  A positive ``z`` starts the rays above the frame, so a downward scan sees terrain
+  higher than the frame origin. ``distances`` count from the raised origins, while
+  ``height_scan`` still measures from the frame.
   """
 
   direction: tuple[float, float, float] = (0.0, 0.0, -1.0)
