@@ -18,14 +18,12 @@ from mjlab.utils.lab_api.math import (
   quat_from_euler_xyz,
   quat_from_matrix,
   quat_mul,
+  quat_slerp,
   random_orientation,
   random_yaw_orientation,
   sample_gaussian,
   unproject_depth,
   wrap_to_pi,
-  project_points,
-  quat_slerp,
-  sample_gaussian,
 )
 
 
