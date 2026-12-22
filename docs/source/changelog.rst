@@ -8,6 +8,10 @@ Upcoming version (not yet released)
 Added
 ^^^^^
 
+- ``register_mjlab_task`` now accepts factory callables for ``env_cfg`` and
+  ``play_env_cfg`` along with optional ``env_cfg_kwargs`` and
+  ``play_env_cfg_kwargs``, and ``load_env_cfg`` forwards keyword overrides
+  :issue:`1370`.
 - Added ``SimulationCfg.render_backend`` to render cameras and raycast sensors with
   OptiX (``"optix"``), and an ``optix`` extra that installs it (Python 3.12).
 - Added ``Entity.find_tendons_by_actuator_names()`` and
