@@ -720,6 +720,7 @@ documented, instead of the body’s principal inertia frame.</p></li>
 <code class="docutils literal notranslate"><span class="pre">termination_curriculum</span></code> <a class="extlink-issue reference external" href="https://github.com/mujocolab/mjlab/issues/1272">#1272</a>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">NoiseModelWithAdditiveBias</span></code> no longer crashes on the first reset when
 <code class="docutils literal notranslate"><span class="pre">bias_noise_cfg</span></code> has per-dimension (tuple) ranges.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">configure_torch_backends</span></code> no longer breaks the <code class="docutils literal notranslate"><span class="pre">torch.compile</span></code> max-autotune modes.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">export-scene</span></code> and <code class="docutils literal notranslate"><span class="pre">Scene.write</span></code> once again copy entity mesh files into
 <code class="docutils literal notranslate"><span class="pre">assets/</span></code>. Exporting an asset_zoo robot wrote only <code class="docutils literal notranslate"><span class="pre">scene.xml</span></code>, which then
 failed to load.</p></li>
