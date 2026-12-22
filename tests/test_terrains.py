@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from mjlab.terrains.config import ALL_TERRAIN_PRESETS
+from mjlab.terrains.heightfield_terrains import HfRandomUniformTerrainCfg
 from mjlab.terrains.primitive_terrains import (
   _MIN_BORDER_HEIGHT,
   BoxInvertedPyramidStairsTerrainCfg,
@@ -208,3 +209,34 @@ def test_heightfield_rows_run_along_y(preset_name):
   assert out.flat_patches is not None
   x, y = out.flat_patches["init"][:, 0], out.flat_patches["init"][:, 1]
   assert np.all((x >= 0) & (x <= size[0]) & (y >= 0) & (y <= size[1]))
+
+
+@pytest.mark.parametrize("border_width", [0.0, 0.5])
+@pytest.mark.parametrize("noise_range", [(-0.05, 0.05), (0.1, 0.2)])
+def test_random_uniform_heights_stay_in_noise_range(noise_range, border_width):
+  """Cells sit at their sampled height, not at their height above the lowest cell."""
+  cfg = HfRandomUniformTerrainCfg(
+    size=(4.0, 4.0),
+    noise_range=noise_range,
+    border_width=border_width,
+    flat_patch_sampling={"init": FlatPatchSamplingCfg(patch_radius=0.0)},
+  )
+  spec = mujoco.MjSpec()
+  spec.worldbody.add_body(name="terrain")
+  out = cfg.function(difficulty=1.0, spec=spec, rng=np.random.default_rng(0))
+
+  model = spec.compile()
+  heights = model.geom_pos[0, 2] + model.hfield_data * model.hfield_size[0, 2]
+  heights = heights.reshape(model.hfield_nrow[0], model.hfield_ncol[0])
+  border = int(border_width / cfg.horizontal_scale)
+  inner = heights[border : len(heights) - border, border : len(heights) - border]
+  np.testing.assert_allclose([inner.min(), inner.max()], noise_range, atol=1e-6)
+  if border:
+    np.testing.assert_allclose(heights[0], 0.0, atol=1e-6)
+
+  # Flat patches lie on the same surface.
+  assert out.flat_patches is not None
+  col, row, _ = np.rint(out.flat_patches["init"] / cfg.horizontal_scale).astype(int).T
+  np.testing.assert_allclose(
+    out.flat_patches["init"][:, 2], heights[row, col], atol=1e-6
+  )
