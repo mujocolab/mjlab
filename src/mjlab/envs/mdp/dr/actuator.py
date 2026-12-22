@@ -12,7 +12,7 @@ from mjlab.actuator import (
   BuiltinPositionActuator,
   IdealPdActuator,
 )
-from mjlab.actuator.actuator import TransmissionType
+from mjlab.actuator.actuator import Actuator, TransmissionType
 from mjlab.actuator.builtin_actuator import DcMotorInputMode
 from mjlab.actuator.xml_actuator import XmlActuator
 from mjlab.entity import Entity
@@ -24,6 +24,21 @@ from ._types import Operation, resolve_distribution, resolve_operation
 
 if TYPE_CHECKING:
   from mjlab.envs import ManagerBasedRlEnv
+
+
+def _select_actuators(
+  asset: Entity, asset_cfg: SceneEntityCfg
+) -> list[tuple[Actuator, torch.Tensor]]:
+  """Actuators with a selected ctrl element, and a mask over their ``ctrl_ids``.
+
+  ``actuator_ids`` indexes the entity's ctrl elements, not ``asset.actuators``.
+  """
+  selected = torch.zeros(
+    asset.num_actuators, dtype=torch.bool, device=asset.indexing.ctrl_ids.device
+  )
+  selected[asset_cfg.actuator_ids] = True
+  masks = [(actuator, selected[actuator.ctrl_ids]) for actuator in asset.actuators]
+  return [(actuator, mask) for actuator, mask in masks if mask.any()]
 
 
 @requires_model_fields("actuator_gainprm", "actuator_biasprm")
@@ -60,14 +75,7 @@ def pd_gains(
   else:
     env_ids = env_ids.to(env.device, dtype=torch.int)
 
-  if isinstance(asset_cfg.actuator_ids, list):
-    actuators = [asset.actuators[i] for i in asset_cfg.actuator_ids]
-  elif isinstance(asset_cfg.actuator_ids, slice):
-    actuators = asset.actuators[asset_cfg.actuator_ids]
-  else:
-    actuators = [asset.actuators[asset_cfg.actuator_ids]]
-
-  for actuator in actuators:
+  for actuator, mask in _select_actuators(asset, asset_cfg):
     ctrl_ids = actuator.global_ctrl_ids
     # Each target needs one kp draw and one kd draw. For single-element
     # actuators that's len(ctrl_ids) of each; for BuiltinPd the ctrl tensor
@@ -90,6 +98,10 @@ def pd_gains(
       (len(env_ids), n_gains),
       env.device,
     )
+
+    if not isinstance(actuator, (BuiltinPdActuator, IdealPdActuator)):
+      ctrl_ids = ctrl_ids[mask]
+      kp_samples, kd_samples = kp_samples[:, mask], kd_samples[:, mask]
 
     if isinstance(actuator, BuiltinPositionActuator) or (
       isinstance(actuator, XmlActuator) and actuator.command_field == "position"
@@ -138,8 +150,9 @@ def pd_gains(
       # ctrl_ids is laid out as [pos_0..pos_{N-1}, vel_0..vel_{N-1}], so the
       # first N rows carry kp and the next N carry kd.
       n = actuator.num_targets
-      pos_ids = ctrl_ids[:n]
-      vel_ids = ctrl_ids[n:]
+      pos_ids = ctrl_ids[:n][mask[:n]]
+      vel_ids = ctrl_ids[n:][mask[n:]]
+      kp_samples, kd_samples = kp_samples[:, mask[:n]], kd_samples[:, mask[n:]]
       if op.name == "scale":
         default_gainprm = env.sim.get_default_field("actuator_gainprm")
         default_biasprm = env.sim.get_default_field("actuator_biasprm")
@@ -171,14 +184,13 @@ def pd_gains(
       if op.name == "scale":
         assert actuator.default_stiffness is not None
         assert actuator.default_damping is not None
-        actuator.set_gains(
-          env_ids,
-          kp=actuator.default_stiffness[env_ids] * kp_samples,
-          kd=actuator.default_damping[env_ids] * kd_samples,
-        )
-      else:
-        assert op.name == "abs"
-        actuator.set_gains(env_ids, kp=kp_samples, kd=kd_samples)
+        kp_samples = actuator.default_stiffness[env_ids] * kp_samples
+        kd_samples = actuator.default_damping[env_ids] * kd_samples
+      actuator.set_gains(
+        env_ids,
+        kp=torch.where(mask, kp_samples, actuator.stiffness[env_ids]),
+        kd=torch.where(mask, kd_samples, actuator.damping[env_ids]),
+      )
 
     else:
       raise TypeError(
@@ -219,15 +231,7 @@ def effort_limits(
   else:
     env_ids = env_ids.to(env.device, dtype=torch.int)
 
-  if isinstance(asset_cfg.actuator_ids, list):
-    actuators = [asset.actuators[i] for i in asset_cfg.actuator_ids]
-  else:
-    actuators = asset.actuators[asset_cfg.actuator_ids]
-
-  if not isinstance(actuators, list):
-    actuators = [actuators]
-
-  for actuator in actuators:
+  for actuator, mask in _select_actuators(asset, asset_cfg):
     ctrl_ids = actuator.global_ctrl_ids
     # One effort sample per target. For single-element actuators this matches
     # ctrl_ids; for BuiltinPd the limit lives on the joint/tendon, so one
@@ -243,6 +247,14 @@ def effort_limits(
       (len(env_ids), n_samples),
       env.device,
     )
+
+    if isinstance(actuator, BuiltinPdActuator):
+      n = actuator.num_targets
+      mask = mask[:n] | mask[n:]
+    elif not isinstance(actuator, IdealPdActuator):
+      ctrl_ids = ctrl_ids[mask]
+    if not isinstance(actuator, IdealPdActuator):
+      effort_samples = effort_samples[:, mask]
 
     if isinstance(actuator, (BuiltinPositionActuator, BuiltinDcMotorActuator)) or (
       isinstance(actuator, XmlActuator) and actuator.command_field == "position"
@@ -268,23 +280,21 @@ def effort_limits(
       assert actuator.force_limit is not None
       if op.name == "scale":
         assert actuator.default_force_limit is not None
-        actuator.set_effort_limit(
-          env_ids,
-          effort_limit=actuator.default_force_limit[env_ids] * effort_samples,
-        )
-      else:
-        assert op.name == "abs"
-        actuator.set_effort_limit(env_ids, effort_limit=effort_samples)
+        effort_samples = actuator.default_force_limit[env_ids] * effort_samples
+      actuator.set_effort_limit(
+        env_ids,
+        effort_limit=torch.where(mask, effort_samples, actuator.force_limit[env_ids]),
+      )
 
     elif isinstance(actuator, BuiltinPdActuator):
       # BuiltinPd's effort_limit lives on the joint/tendon as a sum-clamp
       # (jnt_actfrcrange / tendon_actfrcrange), not on per-element forcerange.
       if actuator.transmission_type == TransmissionType.JOINT:
         field = "jnt_actfrcrange"
-        target_global_ids = asset.indexing.joint_ids[actuator.target_ids]
+        target_global_ids = asset.indexing.joint_ids[actuator.target_ids[mask]]
       else:
         field = "tendon_actfrcrange"
-        target_global_ids = asset.indexing.tendon_ids[actuator.target_ids]
+        target_global_ids = asset.indexing.tendon_ids[actuator.target_ids[mask]]
       arr = getattr(env.sim.model, field)
       if op.name == "scale":
         default = env.sim.get_default_field(field)
