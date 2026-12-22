@@ -169,6 +169,7 @@
   <label class="sidebar-version-label" for="version-select">Version</label>
   <select id="version-select" class="sidebar-version-select" onchange="location = this.value;">
     <option value="changelog.html" selected>main</option>
+    <option value="../../v1.6.2/source/changelog.html" >v1.6.2</option>
     <option value="../../v1.6.1/source/changelog.html" >v1.6.1</option>
     <option value="../../v1.6.0/source/changelog.html" >v1.6.0</option>
     <option value="../../v1.5.3/source/changelog.html" >v1.5.3</option>
@@ -737,6 +738,9 @@ requested and preserves small nonzero rotations along the path.</p></li>
 so a recording no longer restarts mid-episode and overwrites the video.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">VariantEntityCfg</span></code> now builds convex hulls for every variant’s collision meshes, not
 only the first variant’s <a class="extlink-issue reference external" href="https://github.com/mujocolab/mjlab/issues/1399">#1399</a>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">dr.pd_gains</span></code> and <code class="docutils literal notranslate"><span class="pre">dr.effort_limits</span></code> now randomize the actuators selected by
+<code class="docutils literal notranslate"><span class="pre">actuator_names</span></code>. Previously they could randomize others or raise an <code class="docutils literal notranslate"><span class="pre">IndexError</span></code>.
+Reported by &#64;Hadrien-Cornier.</p></li>
 <li><p>String-keyed <code class="docutils literal notranslate"><span class="pre">dr.geom_size</span></code> and isotropic <code class="docutils literal notranslate"><span class="pre">dr.pair_friction</span></code> ranges now
 post-process only the matched geoms and pairs, not the whole <code class="docutils literal notranslate"><span class="pre">asset_cfg</span></code> selection.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">joint_pos=None</span></code> now reads an entity’s own slots of the scene keyframe as float32.

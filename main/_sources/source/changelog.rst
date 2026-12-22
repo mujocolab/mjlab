@@ -185,6 +185,9 @@ Fixed
   so a recording no longer restarts mid-episode and overwrites the video.
 - ``VariantEntityCfg`` now builds convex hulls for every variant's collision meshes, not
   only the first variant's :issue:`1399`.
+- ``dr.pd_gains`` and ``dr.effort_limits`` now randomize the actuators selected by
+  ``actuator_names``. Previously they could randomize others or raise an ``IndexError``.
+  Reported by @Hadrien-Cornier.
 - String-keyed ``dr.geom_size`` and isotropic ``dr.pair_friction`` ranges now
   post-process only the matched geoms and pairs, not the whole ``asset_cfg`` selection.
 - ``joint_pos=None`` now reads an entity's own slots of the scene keyframe as float32.
