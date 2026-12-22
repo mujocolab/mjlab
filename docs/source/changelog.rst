@@ -30,6 +30,8 @@ Added
   The velocity, manipulation and tracking runners now share this export path.
 - The Unitree G1 model limits ankle roll and pitch jointly, with fixed tendons that
   model the coupled mechanical stops of the push-rod ankle.
+- Added ``ManagerBasedRlEnvCfg.capture_terminal_observations`` to store the pre-reset
+  observation of done environments in ``extras["terminal"]`` :issue:`1026`.
 
 Changed
 ^^^^^^^
