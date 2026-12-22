@@ -154,6 +154,25 @@ class ManagerBasedRlEnvCfg:
   their own training loop (or a wrapper that handles the reset between steps).
   """
 
+  capture_terminal_observations: bool = False
+  """Whether to store the pre-reset observation of done environments under auto-reset.
+
+  On steps where at least one environment resets, ``extras["terminal"]`` holds::
+
+    {
+      "env_ids": LongTensor,                  # done environment indices, shape [k]
+      "observations": {group: Tensor, ...},   # same groups as obs, with k rows
+    }
+
+  Delay and history are applied, but noise is not. Terms that depend on commands use
+  the command from the previous control step.
+
+  These steps run one extra ``forward()`` and ``sense()``, and evaluate observation
+  terms one extra time for all envs. Terms that keep state across calls or draw
+  random numbers will advance twice, so avoid combining them with this flag. Has no
+  effect when ``auto_reset=False``, where the returned observation is already terminal.
+  """
+
   scale_rewards_by_dt: bool = True
   """Whether to multiply rewards by the environment step duration (dt).
 
@@ -208,6 +227,7 @@ class ManagerBasedRlEnv:
       mj_model=self.sim.mj_model,
       model=self.sim.model,
       data=self.sim.data,
+      render_backend=self.cfg.sim.render_backend,
     )
     self.sim.add_data_listener(self.scene.invalidate_sensor_caches)
 
@@ -369,6 +389,7 @@ class ManagerBasedRlEnv:
     if seed is not None:
       self.seed(seed)
     self.extras["log"] = dict()
+    self.extras.pop("terminal", None)
     self._reset_idx(env_ids)
     self.scene.write_data_to_sim(env_ids=env_ids)
     self.sim.forward()
@@ -433,6 +454,7 @@ class ManagerBasedRlEnv:
       )
 
     self.extras["log"] = dict()
+    self.extras.pop("terminal", None)
     self.action_manager.process_action(action.to(self.device))
 
     for _ in range(self.cfg.decimation):
@@ -467,6 +489,12 @@ class ManagerBasedRlEnv:
 
     # Reset envs that terminated/timed-out and log the episode info.
     reset_env_ids = self.reset_buf.nonzero(as_tuple=False).squeeze(-1)
+    if (
+      self.cfg.capture_terminal_observations
+      and self.cfg.auto_reset
+      and len(reset_env_ids) > 0
+    ):
+      self._store_terminal_observations(reset_env_ids)
     if self.cfg.auto_reset and len(reset_env_ids) > 0:
       self.recorder_manager.record_pre_reset(reset_env_ids)
       self._reset_idx(reset_env_ids)
@@ -617,3 +645,31 @@ class ManagerBasedRlEnv:
     # reset the episode length buffer.
     self.episode_length_buf[env_ids] = 0
     self._manual_reset_pending[env_ids] = False
+
+  def _store_terminal_observations(self, env_ids: torch.Tensor) -> None:
+    """Store the pre-reset observation of ``env_ids`` in extras.
+
+    The extra forward() does not perturb the simulation: it stores qacc as the
+    warm start, and re-solving from there reproduces the same qacc.
+    """
+    self.sim.forward()
+    self.sim.sense()
+    terminal_obs = self.observation_manager.compute(peek=True)
+    self.extras["terminal"] = {
+      "env_ids": env_ids.clone(),
+      "observations": _select_env_observations(terminal_obs, env_ids),
+    }
+
+
+def _select_env_observations(
+  obs: dict[str, torch.Tensor | dict[str, torch.Tensor]],
+  env_ids: torch.Tensor,
+) -> dict[str, torch.Tensor | dict[str, torch.Tensor]]:
+  """Copy the rows for ``env_ids`` from an observation dict."""
+  selected: dict[str, torch.Tensor | dict[str, torch.Tensor]] = {}
+  for group, value in obs.items():
+    if isinstance(value, torch.Tensor):
+      selected[group] = value[env_ids].clone()
+    else:
+      selected[group] = {k: v[env_ids].clone() for k, v in value.items()}
+  return selected

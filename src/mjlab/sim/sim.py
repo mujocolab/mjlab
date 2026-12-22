@@ -153,6 +153,20 @@ class MujocoCfg:
       model.opt.enableflags |= _ENABLE_FLAG_MAP[flag]
 
 
+def _make_template_data(model: mujoco.MjModel) -> mujoco.MjData:
+  """Run forward kinematics on the template pose, without contacts.
+
+  The template pose is not an environment state. Entities sit at their spec poses and
+  can penetrate the terrain, and those contacts would count against nconmax and njmax.
+  """
+  data = mujoco.MjData(model)
+  disableflags = model.opt.disableflags
+  model.opt.disableflags |= mujoco.mjtDisableBit.mjDSBL_CONTACT
+  mujoco.mj_forward(model, data)
+  model.opt.disableflags = disableflags
+  return data
+
+
 @dataclass(kw_only=True)
 class SimulationCfg:
   nconmax: int | None = None
@@ -182,6 +196,13 @@ class SimulationCfg:
   worlds converge. Requires CUDA 12.4 or newer.
 
   If None, use the MuJoCo Warp default."""
+  render_backend: Literal["warp", "optix"] = "warp"
+  """Ray-casting backend for cameras and raycast sensors.
+
+  ``"optix"`` uses OptiX hardware ray tracing and needs the ``warp-optix`` package
+  (``mujoco-warp[optix]``, Python 3.12) and an OptiX-capable GPU. If it is unavailable
+  MuJoCo Warp warns and falls back to ``"warp"``. OptiX launches cannot be captured in
+  CUDA graphs, so the sense step runs without one."""
   ls_parallel: bool | None = None
   """Deprecated and ignored. Parallel linesearch was removed in MuJoCo Warp 3.10."""
   mujoco: MujocoCfg = field(default_factory=MujocoCfg)
@@ -274,8 +295,7 @@ class Simulation:
   def _init_with_model(self, model: mujoco.MjModel) -> None:
     """Standard path: build warp model from compiled MjModel."""
     self._mj_model = model
-    self._mj_data = mujoco.MjData(model)
-    mujoco.mj_forward(self._mj_model, self._mj_data)
+    self._mj_data = _make_template_data(model)
 
     with wp.ScopedDevice(self.wp_device):
       self._wp_model = mjwarp.put_model(self._mj_model)
@@ -303,8 +323,7 @@ class Simulation:
         configure_model=self.cfg.mujoco.apply,
       )
       self._mj_model = result.mj_model
-      self._mj_data = mujoco.MjData(self._mj_model)
-      mujoco.mj_forward(self._mj_model, self._mj_data)
+      self._mj_data = _make_template_data(self._mj_model)
 
       self._wp_model = result.wp_model
       self.cfg.apply_wp_opt(self._wp_model.opt)
@@ -388,7 +407,11 @@ class Simulation:
         with wp.ScopedCapture() as capture:
           mjwarp.reset_data(self.wp_model, self.wp_data, reset=self._reset_mask_wp)
         self.reset_graph = capture.graph
-        if self._sensor_context is not None:
+        # OptiX launches cannot be captured in a CUDA graph.
+        if (
+          self._sensor_context is not None
+          and self._sensor_context.render_context.backend != "optix"
+        ):
           with wp.ScopedCapture() as capture:
             self._sense_kernel()
           self.sense_graph = capture.graph

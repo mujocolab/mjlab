@@ -18,7 +18,6 @@ from mjlab.asset_zoo.robots.i2rt_yam.yam_constants import get_yam_robot_cfg
 from mjlab.entity import Entity, EntityCfg
 from mjlab.envs.mdp.actions import DifferentialIKAction, DifferentialIKActionCfg
 from mjlab.sim.sim import MujocoCfg, Simulation, SimulationCfg
-from mjlab.utils.lab_api.math import quat_from_matrix
 from mjlab.viewer.viser import ViserMujocoScene
 
 DEMO_INIT_STATE = EntityCfg.InitialStateCfg(
@@ -77,8 +76,7 @@ def main() -> None:
 
   site_id = ik_action._frame_id
   pos = sim.data.site_xpos[0, site_id].cpu().numpy()
-  xmat = sim.data.site_xmat[0, site_id]
-  quat = quat_from_matrix(xmat).cpu().numpy()
+  quat = sim.data.site_xquat[0, site_id].cpu().numpy()
 
   transform_ctrl = server.scene.add_transform_controls(
     "/ik_target",
@@ -150,7 +148,7 @@ def main() -> None:
     sim.forward()
     ik_action.reset()
     p = sim.data.site_xpos[0, site_id].cpu().numpy()
-    q = quat_from_matrix(sim.data.site_xmat[0, site_id]).cpu().numpy()
+    q = sim.data.site_xquat[0, site_id].cpu().numpy()
     transform_ctrl.position = (float(p[0]), float(p[1]), float(p[2]))
     transform_ctrl.wxyz = (float(q[0]), float(q[1]), float(q[2]), float(q[3]))
 

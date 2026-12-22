@@ -9,7 +9,7 @@ from conftest import get_test_device
 from mujoco_warp import SetConstGroup
 
 from mjlab import actuator
-from mjlab.entity import EntityCfg
+from mjlab.entity import EntityArticulationInfoCfg, EntityCfg
 from mjlab.envs.mdp import dr, events
 from mjlab.managers.event_manager import (
   EventManager,
@@ -253,6 +253,8 @@ def _make_pd_env(device, num_envs=2):
   ideal.set_gains = actuator.IdealPdActuator.set_gains.__get__(ideal)
 
   mock_entity.actuators = [builtin, xml, ideal]
+  mock_entity.num_actuators = 6
+  mock_entity.indexing.ctrl_ids = torch.arange(6, device=device)
   env.scene = {"robot": mock_entity}
 
   env.sim = Mock()
@@ -300,6 +302,8 @@ def _make_effort_env(device, num_envs=2):
   ideal.set_effort_limit = actuator.IdealPdActuator.set_effort_limit.__get__(ideal)
 
   mock_entity.actuators = [builtin, xml, ideal]
+  mock_entity.num_actuators = 6
+  mock_entity.indexing.ctrl_ids = torch.arange(6, device=device)
   env.scene = {"robot": mock_entity}
 
   env.sim = Mock()
@@ -473,6 +477,70 @@ def test_effort_limits_scale_no_accumulation(device):
 
   actual_upper = env.sim.model.actuator_forcerange[0, 0, 1].item()
   assert abs(actual_upper - 200.0) < 1e-5
+
+
+@pytest.mark.parametrize(
+  "cfg_cls",
+  [
+    actuator.BuiltinPositionActuatorCfg,
+    actuator.BuiltinPdActuatorCfg,
+    actuator.IdealPdActuatorCfg,
+  ],
+)
+def test_actuator_dr_only_touches_selected_actuators(device, cfg_cls):
+  """actuator_names picks individual actuators, not whole actuator cfgs."""
+  bodies = "".join(
+    f'<body><joint name="joint{i}"/><geom size="0.1"/></body>' for i in (1, 2, 3)
+  )
+  xml = f"<mujoco><worldbody><body>{bodies}</body></worldbody></mujoco>"
+  cfgs = tuple(
+    cfg_cls(target_names_expr=names, stiffness=10.0, damping=1.0, effort_limit=5.0)
+    for names in (("joint1", "joint3"), ("joint2",))
+  )
+  robot_cfg = EntityCfg(
+    spec_fn=lambda: mujoco.MjSpec.from_string(xml),
+    articulation=EntityArticulationInfoCfg(actuators=cfgs),
+  )
+  scene = Scene(SceneCfg(num_envs=2, entities={"robot": robot_cfg}), device)
+  sim = Simulation(
+    num_envs=2, cfg=SimulationCfg(), model=scene.compile(), device=device
+  )
+  scene.initialize(sim.mj_model, sim.model, sim.data)
+  sim.expand_model_fields(
+    ("actuator_gainprm", "actuator_biasprm", "actuator_forcerange", "jnt_actfrcrange")
+  )
+  env = Mock(num_envs=2, device=device, scene=scene, sim=sim)
+  asset_cfg = SceneEntityCfg("robot", actuator_names="joint3.*")
+  asset_cfg.resolve(scene)
+  env_ids = torch.tensor([1], device=device)
+
+  dr.pd_gains(env, env_ids, (2.0, 2.0), (3.0, 3.0), asset_cfg)
+  dr.effort_limits(env, env_ids, (4.0, 4.0), asset_cfg)
+
+  # Read back (kp, kd, limit) per env for each joint.
+  actual = {}
+  for act in scene["robot"].actuators:
+    n = len(act.target_names)
+    if isinstance(act, actuator.IdealPdActuator):
+      kp, kd, limit = act.stiffness, act.damping, act.force_limit
+    else:
+      ctrl_ids = act.global_ctrl_ids
+      kp = sim.model.actuator_gainprm[:, ctrl_ids[:n], 0]
+      kd = -sim.model.actuator_biasprm[:, ctrl_ids[-n:], 2]
+      if isinstance(act, actuator.BuiltinPdActuator):
+        limit = sim.model.jnt_actfrcrange[:, act.target_ids, 1]
+      else:
+        limit = sim.model.actuator_forcerange[:, ctrl_ids, 1]
+    assert kp is not None and kd is not None and limit is not None
+    for i, name in enumerate(act.target_names):
+      actual[name] = torch.stack((kp[:, i], kd[:, i], limit[:, i]), dim=1).tolist()
+
+  default = [10.0, 1.0, 5.0]
+  assert actual == {
+    "joint1": [default, default],
+    "joint2": [default, default],
+    "joint3": [default, [20.0, 3.0, 20.0]],
+  }
 
 
 def test_pd_gains_accepts_operation_object(device):

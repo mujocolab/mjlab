@@ -22,7 +22,7 @@ from mujoco_warp import rays
 from mjlab.entity import Entity
 from mjlab.sensor.builtin_sensor import ObjRef
 from mjlab.sensor.sensor import Sensor, SensorCfg
-from mjlab.utils.lab_api.math import quat_from_matrix
+from mjlab.utils.lab_api.math import matrix_from_quat
 
 if TYPE_CHECKING:
   from mjlab.sensor.sensor_context import SensorContext
@@ -62,8 +62,14 @@ class GridPatternCfg:
   resolution: float | tuple[float, float] = 0.1
   """Spacing between rays in meters, either shared or per axis as ``(x, y)``."""
 
-  offset: tuple[float, float] = (0.0, 0.0)
-  """Grid center offset in frame-local XY (meters), rotated by ``ray_alignment``."""
+  offset: tuple[float, float] | tuple[float, float, float] = (0.0, 0.0)
+  """Grid center offset in frame-local ``(x, y)`` or ``(x, y, z)`` (meters),
+  rotated by ``ray_alignment``.
+
+  A positive ``z`` starts the rays above the frame, so a downward scan sees terrain
+  higher than the frame origin. ``distances`` count from the raised origins, while
+  ``height_scan`` still measures from the frame.
+  """
 
   direction: tuple[float, float, float] = (0.0, 0.0, -1.0)
   """Ray direction in frame-local coordinates."""
@@ -82,7 +88,8 @@ class GridPatternCfg:
     """
     del mj_model  # Unused for grid pattern
     size_x, size_y = self.size
-    center_x, center_y = self.offset
+    center_x, center_y = self.offset[:2]
+    center_z = self.offset[2] if len(self.offset) == 3 else 0.0
     res = self.resolution
     if isinstance(res, (int, float)):
       res = (res, res)
@@ -100,6 +107,7 @@ class GridPatternCfg:
     local_offsets = torch.zeros((num_rays, 3), device=device, dtype=torch.float32)
     local_offsets[:, 0] = grid_x.flatten() + center_x
     local_offsets[:, 1] = grid_y.flatten() + center_y
+    local_offsets[:, 2] = center_z
 
     # All rays share the same direction for grid pattern.
     direction = torch.tensor(self.direction, device=device, dtype=torch.float32)
@@ -129,6 +137,11 @@ class PinholeCameraPatternCfg:
   _camera_name: str | None = field(default=None, repr=False)
   """Internal: MuJoCo camera name for deferred parameter resolution."""
 
+  _intrinsics: tuple[float, float, float, float] | None = field(
+    default=None, repr=False
+  )
+  """Internal: calibrated focal lengths and principal point (fx, fy, cx, cy)."""
+
   @classmethod
   def from_mujoco_camera(cls, camera_name: str) -> PinholeCameraPatternCfg:
     """Create config that references a MuJoCo camera.
@@ -151,16 +164,19 @@ class PinholeCameraPatternCfg:
     """Create from 3x3 intrinsic matrix [fx, 0, cx, 0, fy, cy, 0, 0, 1].
 
     Args:
-      intrinsic_matrix: Flattened 3x3 intrinsic matrix.
+      intrinsic_matrix: Flattened 3x3 intrinsic matrix with focal lengths and
+        principal point in pixels, using image coordinates measured from the
+        top-left image edge.
       width: Image width in pixels.
       height: Image height in pixels.
 
     Returns:
-      Config with fovy computed from the intrinsic matrix.
+      Config with calibrated ray directions and fovy computed from fy.
     """
-    fy = intrinsic_matrix[4]  # fy is at position [1,1] in the matrix
+    fx, fy = intrinsic_matrix[0], intrinsic_matrix[4]
+    cx, cy = intrinsic_matrix[2], intrinsic_matrix[5]
     fovy = 2 * math.atan(height / (2 * fy)) * 180 / math.pi
-    return cls(width=width, height=height, fovy=fovy)
+    return cls(width=width, height=height, fovy=fovy, _intrinsics=(fx, fy, cx, cy))
 
   def generate_rays(
     self, mj_model: mujoco.MjModel | None, device: str
@@ -205,16 +221,21 @@ class PinholeCameraPatternCfg:
       aspect = width / height
       h_fov_rad = 2 * math.atan(math.tan(v_fov_rad / 2) * aspect)
 
-    # Normalized pixel centers, row-major with row 0 at the top (MuJoCo's layout).
-    cols = torch.arange(width, device=device, dtype=torch.float32)
-    rows = torch.arange(height, device=device, dtype=torch.float32)
-    u = (cols + 0.5) / width * 2 - 1
-    v = 1 - (rows + 0.5) / height * 2
-    grid_u, grid_v = torch.meshgrid(u, v, indexing="xy")
+    # Pixel centers, row-major with row 0 at the top (MuJoCo's layout).
+    cols = torch.arange(width, device=device, dtype=torch.float32) + 0.5
+    rows = torch.arange(height, device=device, dtype=torch.float32) + 0.5
+    if self._intrinsics is not None:
+      fx, fy, cx, cy = self._intrinsics
+      x = (cols - cx) / fx
+      y = (cy - rows) / fy
+    else:
+      x = (cols / width * 2 - 1) * math.tan(h_fov_rad / 2)
+      y = (1 - rows / height * 2) * math.tan(v_fov_rad / 2)
+    grid_x, grid_y = torch.meshgrid(x, y, indexing="xy")
 
     # Convert to ray directions (MuJoCo camera: -Z forward, +X right, +Y up).
-    ray_x = grid_u.flatten() * math.tan(h_fov_rad / 2)
-    ray_y = grid_v.flatten() * math.tan(v_fov_rad / 2)
+    ray_x = grid_x.flatten()
+    ray_y = grid_y.flatten()
     ray_z = -torch.ones_like(ray_x)  # Negative Z for MuJoCo camera forward
 
     num_rays = width * height
@@ -404,11 +425,13 @@ class RayCastSensorCfg(SensorCfg):
   """Ray pattern configuration. Defaults to GridPatternCfg."""
 
   ray_alignment: RayAlignment = "base"
-  """How rays are oriented relative to the frame. Controls direction only;
-  the ray origin is always the physical frame position (``site_xpos`` /
-  ``geom_xpos`` / ``body_xpos``).
+  """How rays are oriented relative to the frame. The rotation applies to the
+  ray directions and to the pattern's local origin offsets (such as
+  ``GridPatternCfg.offset``); the frame itself is always at its physical
+  position (``site_xpos`` / ``geom_xpos`` / ``body_xpos``).
 
-  - "base": Full rotation (default). Rays rotate with the body.
+  - "base": Full rotation (default). Rays rotate with the body, and a raised
+    grid origin swings with pitch and roll like a lever arm.
   - "yaw": Yaw only, ignores pitch/roll (good for height maps).
   - "world": Fixed in world frame, rays always point the same direction.
   """
@@ -477,7 +500,7 @@ class RayCastSensor(Sensor[RayCastData]):
     self._cached_world_origins: torch.Tensor | None = None
     self._cached_world_rays: torch.Tensor | None = None
     self._cached_frame_pos: torch.Tensor | None = None
-    self._cached_frame_mat: torch.Tensor | None = None
+    self._cached_frame_quat: torch.Tensor | None = None
 
     self._debug_vis_enabled: bool = True
     self._ctx: SensorContext | None = None
@@ -620,7 +643,7 @@ class RayCastSensor(Sensor[RayCastData]):
     assert self._local_offsets is not None
     assert self._local_directions is not None
     assert self._cached_frame_pos is not None
-    assert self._cached_frame_mat is not None
+    assert self._cached_frame_quat is not None
 
     data = self.data
     env_indices = list(visualizer.get_env_indices(data.distances.shape[0]))
@@ -630,9 +653,9 @@ class RayCastSensor(Sensor[RayCastData]):
     F = self._num_frames
     N = self._num_rays_per_frame
 
-    # Use cached frame poses [B, F, 3] / [B, F, 3, 3].
+    # Use cached frame poses [B, F, 3] / [B, F, 4].
     frame_pos = self._cached_frame_pos[env_indices]  # [K, F, 3]
-    frame_mat = self._cached_frame_mat[env_indices]  # [K, F, 3, 3]
+    frame_mat = matrix_from_quat(self._cached_frame_quat[env_indices])  # [K, F, 3, 3]
 
     K_envs = len(env_indices)
     # Compute alignment rotation for all frames.
@@ -710,24 +733,25 @@ class RayCastSensor(Sensor[RayCastData]):
     assert self._data is not None and self._model is not None
     assert self._local_offsets is not None and self._local_directions is not None
 
-    # Gather per-frame poses: [B, F, 3] and [B, F, 3, 3].
+    # Gather per-frame poses: [B, F, 3] and [B, F, 4].
     # Position is always the physical world position. Alignment only
     # affects ray directions (applied to frame_mat below).
     pos_list: list[torch.Tensor] = []
-    mat_list: list[torch.Tensor] = []
+    quat_list: list[torch.Tensor] = []
     for frame_type, obj_id, _ in self._frame_infos:
       if frame_type == "body":
         pos_list.append(self._data.xpos[:, obj_id])
-        mat_list.append(self._data.xmat[:, obj_id].view(-1, 3, 3))
+        quat_list.append(self._data.xquat[:, obj_id])
       elif frame_type == "site":
         pos_list.append(self._data.site_xpos[:, obj_id])
-        mat_list.append(self._data.site_xmat[:, obj_id].view(-1, 3, 3))
+        quat_list.append(self._data.site_xquat[:, obj_id])
       else:  # geom
         pos_list.append(self._data.geom_xpos[:, obj_id])
-        mat_list.append(self._data.geom_xmat[:, obj_id].view(-1, 3, 3))
+        quat_list.append(self._data.geom_xquat[:, obj_id])
 
     frame_pos = torch.stack(pos_list, dim=1)  # [B, F, 3]
-    frame_mat = torch.stack(mat_list, dim=1)  # [B, F, 3, 3]
+    frame_quat = torch.stack(quat_list, dim=1)  # [B, F, 4]
+    frame_mat = matrix_from_quat(frame_quat)  # [B, F, 3, 3]
 
     B, F = frame_pos.shape[:2]
     N = self._num_rays_per_frame
@@ -756,7 +780,7 @@ class RayCastSensor(Sensor[RayCastData]):
     self._cached_world_origins = world_origins_flat
     self._cached_world_rays = world_rays_flat
     self._cached_frame_pos = frame_pos  # [B, F, 3]
-    self._cached_frame_mat = frame_mat  # [B, F, 3, 3]
+    self._cached_frame_quat = frame_quat  # [B, F, 4]
 
   def raycast_kernel(self, rc: mjwarp.RenderContext) -> None:
     """IN-GRAPH: Execute BVH-accelerated raycast kernel."""
@@ -785,10 +809,9 @@ class RayCastSensor(Sensor[RayCastData]):
     assert self._cached_world_origins is not None
     assert self._cached_world_rays is not None
     assert self._cached_frame_pos is not None
-    assert self._cached_frame_mat is not None
+    assert self._cached_frame_quat is not None
 
     B = self._cached_frame_pos.shape[0]
-    F = self._num_frames
 
     assert self._ray_dist is not None and self._ray_normal is not None
     distances = wp.to_torch(self._ray_dist)
@@ -810,9 +833,7 @@ class RayCastSensor(Sensor[RayCastData]):
 
     # All frames: [B, F, 3] / [B, F, 4].
     self._frame_pos_w = self._cached_frame_pos
-    self._frame_quat_w = quat_from_matrix(
-      self._cached_frame_mat.reshape(B * F, 3, 3)
-    ).reshape(B, F, 4)
+    self._frame_quat_w = self._cached_frame_quat
 
     # First frame for backward compat: [B, 3] / [B, 4].
     assert self._frame_pos_w is not None and self._frame_quat_w is not None

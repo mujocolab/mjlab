@@ -34,7 +34,7 @@ Tasks are registered by calling ``register_mjlab_task`` in the task's
       task_id="Mjlab-Velocity-Rough-Unitree-G1",
       env_cfg=unitree_g1_rough_env_cfg(),
       play_env_cfg=unitree_g1_rough_env_cfg(play=True),
-      rl_cfg=unitree_g1_ppo_runner_cfg(),
+      rl_cfg=unitree_g1_ppo_runner_cfg(terrain="rough"),
       runner_cls=VelocityOnPolicyRunner,
     )
 
@@ -122,7 +122,7 @@ Some commonly used top-level flags:
 
     # From a local checkpoint.
     uv run play Mjlab-Velocity-Flat-Unitree-G1 \
-        --checkpoint-file logs/rsl_rl/g1_velocity/2025-01-27_14-30-00/model_1000.pt
+        --checkpoint-file logs/rsl_rl/g1_velocity_flat/2025-01-27_14-30-00/model_1000.pt
 
     # From the last checkpoint of the newest local run.
     uv run play Mjlab-Velocity-Flat-Unitree-G1 --checkpoint-file latest
@@ -150,8 +150,9 @@ interface. It handles three things:
 1. **Observation format**: translates observation dictionaries into the
    ``TensorDict`` format RSL-RL expects.
 2. **Done signal**: merges ``terminated`` and ``truncated`` into a single
-   ``dones`` tensor and passes ``time_outs`` through ``extras`` so RSL-RL can
-   bootstrap correctly on truncated episodes.
+   ``dones`` tensor. In infinite-horizon tasks, ``extras["time_outs"]`` marks
+   truncations without a true termination, so RSL-RL bootstraps only those
+   episodes.
 3. **Action clipping**: applies optional action clipping when ``clip_actions``
    is set in the runner config.
 
@@ -178,7 +179,7 @@ Unitree G1 velocity task shows a typical configuration:
         RslRlPpoAlgorithmCfg,
     )
 
-    def unitree_g1_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
+    def unitree_g1_ppo_runner_cfg(terrain: str = "rough") -> RslRlOnPolicyRunnerCfg:
         return RslRlOnPolicyRunnerCfg(
             actor=RslRlModelCfg(
                 hidden_dims=(512, 256, 128),
@@ -204,7 +205,7 @@ Unitree G1 velocity task shows a typical configuration:
                 desired_kl=0.01,
                 max_grad_norm=1.0,
             ),
-            experiment_name="g1_velocity",
+            experiment_name=f"g1_velocity_{terrain}",
             save_interval=50,
             num_steps_per_env=24,
             max_iterations=30_000,

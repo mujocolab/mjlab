@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import math
+import warnings
 
+import mujoco
 import pytest
 import torch
 from conftest import get_test_device, make_scene_and_sim
 
+from mjlab.entity import EntityCfg
 from mjlab.envs.mdp.observations import height_scan
+from mjlab.scene import Scene, SceneCfg
 from mjlab.sensor import (
   GridPatternCfg,
   ObjRef,
@@ -18,7 +22,9 @@ from mjlab.sensor import (
   RingPatternCfg,
 )
 from mjlab.sensor.raycast_sensor import _geom_groups_to_vec6
-from mjlab.sim import MujocoCfg, SimulationCfg
+from mjlab.sensor.sensor_context import _optix_cell_extent
+from mjlab.sim import MujocoCfg, Simulation, SimulationCfg
+from mjlab.terrains import TerrainEntityCfg
 from mjlab.utils.lab_api.math import quat_from_euler_xyz
 
 
@@ -57,6 +63,93 @@ def test_basic_raycast_hit_detection(robot_with_floor_xml, device):
 
   # Distance should be approximately 2m (body at z=2, floor at z=0).
   assert torch.allclose(data.distances, torch.full_like(data.distances, 2.0), atol=0.1)
+
+
+def test_optix_backend_matches_warp(robot_with_floor_xml, device):
+  """render_backend="optix" gives the same hits as warp."""
+  raycast_cfg = RayCastSensorCfg(
+    name="terrain_scan",
+    frame=ObjRef(type="body", name="base", entity="robot"),
+    pattern=GridPatternCfg(
+      size=(0.5, 0.5), resolution=0.25, direction=(0.0, 0.0, -1.0)
+    ),
+    max_distance=10.0,
+  )
+  sim_cfg = SimulationCfg(njmax=20, render_backend="optix")
+  with warnings.catch_warnings():
+    warnings.simplefilter("ignore", UserWarning)  # Fallback warning without OptiX.
+    scene, sim = make_scene_and_sim(
+      device, robot_with_floor_xml, sensors=(raycast_cfg,), sim_cfg=sim_cfg
+    )
+  assert scene.sensor_context is not None
+  rc = scene.sensor_context.render_context
+  if rc.backend != "optix":
+    pytest.skip("OptiX is unavailable on this machine")
+  assert sim.sense_graph is None
+  sim.step()
+  sim.sense()
+  distances = scene["terrain_scan"].data.distances
+  assert torch.allclose(distances, torch.full_like(distances, 2.0), atol=0.1)
+
+
+def test_optix_cell_covers_spread_out_envs():
+  """The cell holds every env, and the clipping planes and model are preserved."""
+  model = mujoco.MjModel.from_xml_string(
+    "<mujoco><worldbody><geom size='.1' pos='3 0 0'/></worldbody></mujoco>"
+  )
+  before = (model.stat.extent, model.vis.map.znear, model.vis.map.zfar)
+  with _optix_cell_extent(model, torch.tensor([[0.0, 0.0, 0.0], [-50.0, 9.0, 0.0]])):
+    assert 4.0 * model.stat.extent >= 53.1
+    for name, value in (("znear", before[1]), ("zfar", before[2])):
+      clip = getattr(model.vis.map, name) * model.stat.extent
+      assert clip == pytest.approx(value * before[0], rel=1e-5)
+  assert (model.stat.extent, model.vis.map.znear, model.vis.map.zfar) == before
+
+
+def test_optix_sees_geoms_in_spread_out_envs(device):
+  """OptiX hits geoms in envs placed far from the world origin."""
+  body = (
+    "<mujoco><worldbody><body name='base' pos='{}'><freejoint/>{}</body>"
+    "</worldbody></mujoco>"
+  )
+  xmls = {
+    "base": body.format("0 0 2", "<geom size='.1'/>"),
+    "platform": body.format("0 0 .5", "<geom type='box' size='1 1 .5'/>"),
+  }
+  parts = {
+    name: EntityCfg(spec_fn=lambda xml=xml: mujoco.MjSpec.from_string(xml))
+    for name, xml in xmls.items()
+  }
+  sensor = RayCastSensorCfg(
+    name="scan",
+    frame=ObjRef(type="body", name="base", entity="base"),
+    pattern=GridPatternCfg(size=(0.5, 0.5), resolution=0.25),
+    max_distance=10.0,
+  )
+  cfg = SceneCfg(
+    num_envs=4,
+    env_spacing=40.0,
+    terrain=TerrainEntityCfg(terrain_type="plane"),
+    entities=parts,
+    sensors=(sensor,),
+    extent=1.0,
+  )
+  scene = Scene(cfg, device)
+  sim_cfg = SimulationCfg(njmax=40, render_backend="optix")
+  sim = Simulation(num_envs=4, cfg=sim_cfg, model=scene.compile(), device=device)
+  with warnings.catch_warnings():
+    warnings.simplefilter("ignore", UserWarning)  # Fallback warning without OptiX.
+    scene.initialize(sim.mj_model, sim.model, sim.data, render_backend="optix")
+  assert scene.sensor_context is not None
+  if scene.sensor_context.render_context.backend != "optix":
+    pytest.skip("OptiX is unavailable on this machine")
+  sim.set_sensor_context(scene.sensor_context)
+  sim.data.qpos[:, 0:2] += scene.env_origins[:, :2]
+  sim.data.qpos[:, 7:9] += scene.env_origins[:, :2]
+  sim.forward()
+  sim.sense()
+  distances = scene["scan"].data.distances
+  assert torch.allclose(distances, torch.ones_like(distances), atol=1e-3)
 
 
 def test_raycast_normals_point_up(robot_with_floor_xml, device):
@@ -323,6 +416,59 @@ def test_raycast_grid_pattern_offset(robot_with_floor_xml, device):
   assert torch.allclose(centroid, expected, atol=1e-3)
 
 
+def test_raycast_grid_pattern_offset_z_sees_terrain_above_frame(device):
+  """A raised grid sees a step taller than the frame; heights stay frame-relative."""
+  step_xml = """
+    <mujoco>
+      <worldbody>
+        <geom name="floor" type="plane" size="10 10 0.1"/>
+        <geom name="step" type="box" size="0.3 0.3 0.25" pos="0 1 0.25"/>
+        <body name="base" pos="0 0 0.3">
+          <freejoint name="free_joint"/>
+          <geom name="base_geom" type="sphere" size="0.05" mass="1.0"/>
+        </body>
+      </worldbody>
+    </mujoco>
+  """
+
+  def scan(name, offset):
+    return RayCastSensorCfg(
+      name=name,
+      frame=ObjRef(type="body", name="base", entity="robot"),
+      pattern=GridPatternCfg(size=(0.2, 0.2), resolution=0.1, offset=offset),
+      ray_alignment="yaw",
+      max_distance=5.0,
+    )
+
+  sensors = (scan("low", (1.0, 0.0)), scan("high", (1.0, 0.0, 1.0)))
+  scene, sim = make_scene_and_sim(device, step_xml, sensors=sensors)
+
+  # Yaw 90 degrees so the grid lies over the step, and pitch 0.3 rad, which yaw
+  # alignment must also ignore for the raised origins.
+  quat = quat_from_euler_xyz(
+    torch.zeros(1, device=device),
+    torch.full((1,), 0.3, device=device),
+    torch.full((1,), math.pi / 2, device=device),
+  )
+  pose = torch.cat([torch.tensor([[0.0, 0.0, 0.3]], device=device), quat], dim=1)
+  scene["robot"].write_root_link_pose_to_sim(pose)
+  sim.forward()
+  sim.sense()
+  env = _FakeEnv(scene)
+
+  # The step top is 0.2 above the frame. Rays from the frame origin start inside
+  # the step, miss its top and report the floor level, 0.3 below the frame.
+  low = height_scan(env, "low")  # ty: ignore[invalid-argument-type]
+  assert torch.allclose(low, torch.full_like(low, 0.3), atol=1e-3)
+
+  high = height_scan(env, "high")  # ty: ignore[invalid-argument-type]
+  assert torch.allclose(high, torch.full_like(high, -0.2), atol=1e-3)
+  data = scene["high"].data
+  assert torch.allclose(data.distances, torch.full_like(data.distances, 0.8), atol=1e-3)
+  centroid = data.hit_pos_w[0, :, :2].mean(dim=0)
+  assert torch.allclose(centroid, torch.tensor([0.0, 1.0], device=device), atol=1e-3)
+
+
 def test_raycast_different_direction(device):
   """Verify rays work with non-default direction."""
   wall_xml = """
@@ -561,6 +707,21 @@ def test_pinhole_from_intrinsic_matrix():
   assert abs(cfg.fovy - expected_fov) < 0.1
   assert cfg.width == width
   assert cfg.height == height
+
+
+def test_pinhole_rays_preserve_calibrated_intrinsics():
+  """Unequal focal lengths and an off-center principal point survive."""
+  cfg = PinholeCameraPatternCfg.from_intrinsic_matrix(
+    [4.0, 0.0, 0.5, 0.0, 2.0, 1.5, 0.0, 0.0, 1.0], width=3, height=2
+  )
+  _, directions = cfg.generate_rays(None, "cpu")
+
+  # Slopes recover the image-plane coordinates before normalization.
+  slopes = directions[:, :2] / -directions[:, 2:]
+  expected = torch.tensor(
+    [[0.0, 0.5], [0.25, 0.5], [0.5, 0.5], [0.0, 0.0], [0.25, 0.0], [0.5, 0.0]]
+  )
+  torch.testing.assert_close(slopes, expected)
 
 
 def test_pinhole_from_mujoco_camera(device):
@@ -967,6 +1128,56 @@ def test_multi_frame_shapes(device):
   assert data.quat_w.shape == (2, 4)
   assert torch.allclose(data.pos_w, data.frame_pos_w[:, 0])
   assert torch.allclose(data.quat_w, data.frame_quat_w[:, 0])
+
+
+def test_frame_quat_w_matches_mujoco_quaternions(device):
+  """frame_quat_w is the body, site and geom quaternion MuJoCo Warp computes."""
+  xml = """
+    <mujoco>
+      <worldbody>
+        <body name="base" pos="0 0 2">
+          <freejoint name="free_joint"/>
+          <geom name="base_geom" type="box" size="0.2 0.1 0.05" euler="20 -35 70"
+            mass="1.0"/>
+          <site name="tip" pos="0.1 0 0" euler="-60 15 120"/>
+        </body>
+      </worldbody>
+    </mujoco>
+  """
+  cfg = RayCastSensorCfg(
+    name="scan",
+    frame=(
+      ObjRef(type="body", name="base", entity="robot"),
+      ObjRef(type="site", name="tip", entity="robot"),
+      ObjRef(type="geom", name="base_geom", entity="robot"),
+    ),
+    pattern=GridPatternCfg(size=(0.0, 0.0), resolution=0.1),
+    max_distance=5.0,
+  )
+  sim_cfg = SimulationCfg(mujoco=MujocoCfg(gravity=(0, 0, 0)), njmax=20)
+  scene, sim = make_scene_and_sim(device, xml, (cfg,), num_envs=2, sim_cfg=sim_cfg)
+
+  # The largest component is negative, so a round trip through a rotation matrix
+  # would flip the sign.
+  quat = torch.tensor([-0.8, 0.2, -0.5, 0.26], device=device)
+  sim.data.qpos[:, 3:7] = quat / quat.norm()
+  sim.forward()
+  sim.sense()
+
+  bid = sim.mj_model.body("robot/base").id
+  sid = sim.mj_model.site("robot/tip").id
+  gid = sim.mj_model.geom("robot/base_geom").id
+  expected = torch.stack(
+    [
+      sim.data.xquat[:, bid],
+      sim.data.site_xquat[:, sid],
+      sim.data.geom_xquat[:, gid],
+    ],
+    dim=1,
+  )
+  data = scene["scan"].data
+  assert torch.equal(data.frame_quat_w, expected)
+  assert torch.equal(data.quat_w, expected[:, 0])
 
 
 def test_multi_frame_heights(device):

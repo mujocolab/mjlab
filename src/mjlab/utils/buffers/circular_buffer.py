@@ -74,8 +74,6 @@ Key insight:
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-
 import torch
 
 
@@ -174,13 +172,13 @@ class CircularBuffer:
     buf = self._buffer.index_select(0, idx)  # (max_len, batch, ...)
     return buf.transpose(0, 1)  # (batch, max_len, ...)
 
-  def reset(self, batch_ids: Sequence[int] | torch.Tensor | None = None) -> None:
+  def reset(self, batch_ids: list[int] | torch.Tensor | None = None) -> None:
     """Zero out values and counters for specified batch rows.
 
     Args:
       batch_ids: Batch indices to reset, or None to reset all.
     """
-    ids: Sequence[int] | torch.Tensor | slice = (
+    ids: list[int] | torch.Tensor | slice = (
       slice(None) if batch_ids is None else batch_ids
     )
     self._num_pushes[ids] = 0
@@ -238,6 +236,30 @@ class CircularBuffer:
     torch.where(condition, data.unsqueeze(0), self._buffer, out=self._buffer)
 
     self._num_pushes += 1
+
+  def peek_append(self, data: torch.Tensor) -> torch.Tensor:
+    """Return what :attr:`buffer` would be after ``append(data)``, without appending.
+
+    Args:
+      data: Tensor of shape (batch_size, ...).
+
+    Returns:
+      Window (oldest to newest) of shape (batch_size, max_len, ...).
+    """
+    if data.shape[0] != self._batch_size:
+      raise ValueError(f"Expected batch size {self._batch_size}, got {data.shape[0]}")
+    data = data.to(self._device)
+
+    # A first append backfills every slot. Use repeat so the result never aliases data.
+    if self._buffer is None:
+      return data.unsqueeze(1).repeat(1, self._max_len, *([1] * (data.ndim - 1)))
+
+    window = torch.cat([self.buffer[:, 1:], data.unsqueeze(1)], dim=1)
+    # Rows reset since their last push are backfilled, as in append().
+    is_first_push = self._num_pushes == 0
+    if torch.any(is_first_push):
+      window[is_first_push] = data[is_first_push].unsqueeze(1)
+    return window
 
   def __getitem__(self, key: torch.Tensor | int) -> torch.Tensor:
     """Retrieve lagged frames per batch (LIFO).

@@ -1,5 +1,7 @@
 """RL configuration for Unitree Go1 velocity task."""
 
+from typing import Literal
+
 from mjlab.rl import (
   RslRlModelCfg,
   RslRlOnPolicyRunnerCfg,
@@ -7,7 +9,9 @@ from mjlab.rl import (
 )
 
 
-def unitree_go1_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
+def unitree_go1_ppo_runner_cfg(
+  terrain: Literal["rough", "flat"] = "rough",
+) -> RslRlOnPolicyRunnerCfg:
   """Create RL runner configuration for Unitree Go1 velocity task."""
   return RslRlOnPolicyRunnerCfg(
     actor=RslRlModelCfg(
@@ -39,7 +43,7 @@ def unitree_go1_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
       desired_kl=0.01,
       max_grad_norm=1.0,
     ),
-    experiment_name="go1_velocity",
+    experiment_name=f"go1_velocity_{terrain}",
     save_interval=50,
     num_steps_per_env=24,
     max_iterations=10_000,
