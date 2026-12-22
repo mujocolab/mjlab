@@ -8,6 +8,9 @@ Upcoming version (not yet released)
 Added
 ^^^^^
 
+- Added ``Entity.find_tendons_by_actuator_names()`` and
+  ``Entity.find_sites_by_actuator_names()``, and a ``preserve_order`` argument to
+  ``Entity.find_joints_by_actuator_names()``.
 - Added ``play --checkpoint-file latest`` to load the last checkpoint of the newest
   local run. Contribution by @Kaweees.
 - Added ``GridPatternCfg.offset`` to shift the ray grid in frame-local XY.
@@ -34,6 +37,16 @@ Added
 Changed
 ^^^^^^^
 
+- ``demo`` downloads its checkpoint and motion from a GitHub release instead of
+  Google Cloud Storage.
+- Removed deprecated TorchScript API usage across the codebase:
+
+  - ``LearnedMlpActuator`` now loads ``torch.export`` (``.pt2``) archives saved
+    with ``torch.export.save()`` instead of TorchScript files.
+  - ONNX policy export now uses PyTorch's default ``torch.export``-based exporter
+    with ``external_data=False`` instead of the legacy ``dynamo=False``
+    TorchScript exporter, and bumps ``onnxscript`` to ``>=0.7.2``.
+  - Removed ``@torch.jit.script`` decorators from ``mjlab.utils.lab_api.math``.
 - Upgraded MuJoCo and MuJoCo Warp to 4.0.1. mjlab now depends on ``mujoco-core``
   instead of ``mujoco``. To upgrade an existing environment, run
   ``uv sync --reinstall-package mujoco-core``: removing ``mujoco`` deletes files that
@@ -72,10 +85,8 @@ Changed
 Fixed
 ^^^^^
 
-- Tactile sensors on mesh geoms now raise the documented ``ValueError`` when taxels
-  miss the convex hull. A ray parallel to a hull face, such as the side faces of an
-  axis-aligned box mesh, was counted as a hit, so the grid landed on the extended
-  face plane outside the geom.
+- Joint actions now respect ``BaseActionCfg.preserve_order``.
+- Actions now only select targets driven by an actuator of their transmission type.
 - ``project_points()`` now keeps the leading dimension for a batch of one and
   returns unbatched projections without an extra dimension.
 - YAM RGB and depth cube-lifting tasks now use separate experiment directories,
@@ -94,6 +105,10 @@ Fixed
   tracking cameras and lights, and viewers show them at each world's pose.
 - DR terms that list ``jnt_pos`` or ``jnt_axis`` in ``requires_model_fields`` now
   recompute the derived inertia constants.
+- Tactile sensors on mesh geoms now raise the documented ``ValueError`` when taxels
+  miss the convex hull. A ray parallel to a hull face, such as the side faces of an
+  axis-aligned box mesh, was counted as a hit, so the grid landed on the extended
+  face plane outside the geom.
 - ``BuiltinPdActuator`` now sends position and velocity targets to the right
   elements when ``EntityCfg.sort_actuators=True``. Contribution by @saikishor.
 - Observations no longer read sensor data cached before the ``forward()`` at the
