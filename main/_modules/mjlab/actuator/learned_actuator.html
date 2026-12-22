@@ -423,6 +423,7 @@ document.write(`
 <span class="kn">import</span><span class="w"> </span><span class="nn">mujoco</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">mujoco_warp</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">mjwarp</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">torch.export.passes</span><span class="w"> </span><span class="kn">import</span> <span class="n">move_to_device_pass</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">mjlab.actuator.actuator</span><span class="w"> </span><span class="kn">import</span> <span class="n">ActuatorCmd</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mjlab.actuator.dc_actuator</span><span class="w"> </span><span class="kn">import</span> <span class="n">DcMotorActuator</span><span class="p">,</span> <span class="n">DcMotorActuatorCfg</span>
@@ -444,12 +445,13 @@ document.write(`
 <span class="sd">  friction effects.</span>
 
 <span class="sd">  The network is trained offline using data from the real system and loaded</span>
-<span class="sd">  as a TorchScript file. The model uses a sliding window of historical joint</span>
-<span class="sd">  position errors and velocities as inputs.</span>
+<span class="sd">  from a ``torch.export`` archive (``.pt2``) saved via ``torch.export.save()``.</span>
+<span class="sd">  The model uses a sliding window of historical joint position errors and</span>
+<span class="sd">  velocities as inputs.</span>
 <span class="sd">  &quot;&quot;&quot;</span>
 
   <span class="n">network_file</span><span class="p">:</span> <span class="nb">str</span>
-<span class="w">  </span><span class="sd">&quot;&quot;&quot;Path to the TorchScript file containing the trained MLP model.&quot;&quot;&quot;</span>
+<span class="w">  </span><span class="sd">&quot;&quot;&quot;Path to the ``torch.export`` (``.pt2``) file containing the trained MLP model.&quot;&quot;&quot;</span>
 
   <span class="n">pos_scale</span><span class="p">:</span> <span class="nb">float</span>
 <span class="w">  </span><span class="sd">&quot;&quot;&quot;Scaling factor for joint position error inputs to the network.&quot;&quot;&quot;</span>
@@ -512,7 +514,7 @@ document.write(`
     <span class="n">target_names</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span>
   <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
     <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="n">cfg</span><span class="p">,</span> <span class="n">entity</span><span class="p">,</span> <span class="n">target_ids</span><span class="p">,</span> <span class="n">target_names</span><span class="p">)</span>
-    <span class="bp">self</span><span class="o">.</span><span class="n">network</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">jit</span><span class="o">.</span><span class="n">ScriptModule</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="bp">self</span><span class="o">.</span><span class="n">network</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">Module</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="bp">self</span><span class="o">.</span><span class="n">_pos_error_history</span><span class="p">:</span> <span class="n">CircularBuffer</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="bp">self</span><span class="o">.</span><span class="n">_vel_history</span><span class="p">:</span> <span class="n">CircularBuffer</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span></div>
 
@@ -528,10 +530,10 @@ document.write(`
   <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
     <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">initialize</span><span class="p">(</span><span class="n">mj_model</span><span class="p">,</span> <span class="n">model</span><span class="p">,</span> <span class="n">data</span><span class="p">,</span> <span class="n">device</span><span class="p">)</span>
 
-    <span class="c1"># Load the trained network from TorchScript file.</span>
-    <span class="bp">self</span><span class="o">.</span><span class="n">network</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">jit</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">network_file</span><span class="p">,</span> <span class="n">map_location</span><span class="o">=</span><span class="n">device</span><span class="p">)</span>
-    <span class="k">assert</span> <span class="bp">self</span><span class="o">.</span><span class="n">network</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
-    <span class="bp">self</span><span class="o">.</span><span class="n">network</span><span class="o">.</span><span class="n">eval</span><span class="p">()</span>
+    <span class="c1"># Load the trained network from the torch.export (.pt2) file.</span>
+    <span class="n">exported_program</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">export</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">network_file</span><span class="p">)</span>
+    <span class="n">exported_program</span> <span class="o">=</span> <span class="n">move_to_device_pass</span><span class="p">(</span><span class="n">exported_program</span><span class="p">,</span> <span class="n">device</span><span class="p">)</span>
+    <span class="bp">self</span><span class="o">.</span><span class="n">network</span> <span class="o">=</span> <span class="n">exported_program</span><span class="o">.</span><span class="n">module</span><span class="p">()</span>
 
     <span class="c1"># Create history buffers.</span>
     <span class="n">num_envs</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">nworld</span>

@@ -2292,12 +2292,13 @@ actual torque output. It’s useful for capturing actuator dynamics that are
 difficult to model analytically, such as delays, non-linearities, and
 friction effects.</p>
 <p>The network is trained offline using data from the real system and loaded
-as a TorchScript file. The model uses a sliding window of historical joint
-position errors and velocities as inputs.</p>
+from a <code class="docutils literal notranslate"><span class="pre">torch.export</span></code> archive (<code class="docutils literal notranslate"><span class="pre">.pt2</span></code>) saved via <code class="docutils literal notranslate"><span class="pre">torch.export.save()</span></code>.
+The model uses a sliding window of historical joint position errors and
+velocities as inputs.</p>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="mjlab.actuator.LearnedMlpActuatorCfg.network_file">
 <span class="sig-name descname"><span class="pre">network_file</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a></em><a class="headerlink" href="#mjlab.actuator.LearnedMlpActuatorCfg.network_file" title="Link to this definition">#</a></dt>
-<dd><p>Path to the TorchScript file containing the trained MLP model.</p>
+<dd><p>Path to the <code class="docutils literal notranslate"><span class="pre">torch.export</span></code> (<code class="docutils literal notranslate"><span class="pre">.pt2</span></code>) file containing the trained MLP model.</p>
 </dd></dl>
 
 <dl class="py attribute">

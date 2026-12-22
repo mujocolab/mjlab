@@ -589,6 +589,16 @@ model the coupled mechanical stops of the push-rod ankle.</p></li>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">demo</span></code> downloads its checkpoint and motion from a GitHub release instead of
 Google Cloud Storage.</p></li>
+<li><p>Removed deprecated TorchScript API usage across the codebase:</p>
+<ul>
+<li><p><code class="docutils literal notranslate"><span class="pre">LearnedMlpActuator</span></code> now loads <code class="docutils literal notranslate"><span class="pre">torch.export</span></code> (<code class="docutils literal notranslate"><span class="pre">.pt2</span></code>) archives saved
+with <code class="docutils literal notranslate"><span class="pre">torch.export.save()</span></code> instead of TorchScript files.</p></li>
+<li><p>ONNX policy export now uses PyTorch’s default <code class="docutils literal notranslate"><span class="pre">torch.export</span></code>-based exporter
+with <code class="docutils literal notranslate"><span class="pre">external_data=False</span></code> instead of the legacy <code class="docutils literal notranslate"><span class="pre">dynamo=False</span></code>
+TorchScript exporter, and bumps <code class="docutils literal notranslate"><span class="pre">onnxscript</span></code> to <code class="docutils literal notranslate"><span class="pre">&gt;=0.7.2</span></code>.</p></li>
+<li><p>Removed <code class="docutils literal notranslate"><span class="pre">&#64;torch.jit.script</span></code> decorators from <code class="docutils literal notranslate"><span class="pre">mjlab.utils.lab_api.math</span></code>.</p></li>
+</ul>
+</li>
 <li><p>Upgraded MuJoCo and MuJoCo Warp to 4.0.1. mjlab now depends on <code class="docutils literal notranslate"><span class="pre">mujoco-core</span></code>
 instead of <code class="docutils literal notranslate"><span class="pre">mujoco</span></code>. To upgrade an existing environment, run
 <code class="docutils literal notranslate"><span class="pre">uv</span> <span class="pre">sync</span> <span class="pre">--reinstall-package</span> <span class="pre">mujoco-core</span></code>: removing <code class="docutils literal notranslate"><span class="pre">mujoco</span></code> deletes files that

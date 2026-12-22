@@ -598,10 +598,10 @@ document.write(`
 <dl class="py method">
 <dt class="sig sig-object py" id="mjlab.rl.MjlabOnPolicyRunner.export_policy_to_onnx">
 <span class="sig-name descname"><span class="pre">export_policy_to_onnx</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">filename</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'policy.onnx'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">verbose</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><span class="pre">bool</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span></span><a class="reference internal" href="../../_modules/mjlab/rl/runner.html#MjlabOnPolicyRunner.export_policy_to_onnx"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mjlab.rl.MjlabOnPolicyRunner.export_policy_to_onnx" title="Link to this definition">#</a></dt>
-<dd><p>Export policy to ONNX format using legacy export path.</p>
-<p>Overrides the base implementation to set dynamo=False, avoiding warnings about
-dynamic_axes being deprecated with the new TorchDynamo export path
-(torch&gt;=2.9 default).</p>
+<dd><p>Export policy to a self-contained ONNX file.</p>
+<p>Overrides the base implementation to pass <code class="docutils literal notranslate"><span class="pre">external_data=False</span></code> so weights
+are embedded in the <code class="docutils literal notranslate"><span class="pre">.onnx</span></code> file rather than written to a separate
+<code class="docutils literal notranslate"><span class="pre">.onnx.data</span></code> sidecar.</p>
 </dd></dl>
 
 <dl class="py method">

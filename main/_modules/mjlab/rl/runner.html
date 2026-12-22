@@ -467,11 +467,11 @@ document.write(`
   <span class="k">def</span><span class="w"> </span><span class="nf">export_policy_to_onnx</span><span class="p">(</span>
     <span class="bp">self</span><span class="p">,</span> <span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">filename</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;policy.onnx&quot;</span><span class="p">,</span> <span class="n">verbose</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
   <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Export policy to ONNX format using legacy export path.</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Export policy to a self-contained ONNX file.</span>
 
-<span class="sd">    Overrides the base implementation to set dynamo=False, avoiding warnings about</span>
-<span class="sd">    dynamic_axes being deprecated with the new TorchDynamo export path</span>
-<span class="sd">    (torch&gt;=2.9 default).</span>
+<span class="sd">    Overrides the base implementation to pass ``external_data=False`` so weights</span>
+<span class="sd">    are embedded in the ``.onnx`` file rather than written to a separate</span>
+<span class="sd">    ``.onnx.data`` sidecar.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">onnx_model</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">alg</span><span class="o">.</span><span class="n">get_policy</span><span class="p">()</span><span class="o">.</span><span class="n">as_onnx</span><span class="p">()</span>
     <span class="n">onnx_model</span><span class="o">.</span><span class="n">to</span><span class="p">(</span><span class="s2">&quot;cpu&quot;</span><span class="p">)</span>
@@ -486,8 +486,7 @@ document.write(`
       <span class="n">verbose</span><span class="o">=</span><span class="n">verbose</span><span class="p">,</span>
       <span class="n">input_names</span><span class="o">=</span><span class="n">onnx_model</span><span class="o">.</span><span class="n">input_names</span><span class="p">,</span>  <span class="c1"># ty: ignore[invalid-argument-type]</span>
       <span class="n">output_names</span><span class="o">=</span><span class="n">onnx_model</span><span class="o">.</span><span class="n">output_names</span><span class="p">,</span>  <span class="c1"># ty: ignore[invalid-argument-type]</span>
-      <span class="n">dynamic_axes</span><span class="o">=</span><span class="p">{},</span>
-      <span class="n">dynamo</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+      <span class="n">external_data</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
     <span class="p">)</span></div>
 
 
