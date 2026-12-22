@@ -572,37 +572,22 @@ document.write(`
 <span class="sd">  &quot;&quot;&quot;</span>
 
   <span class="n">capture_terminal_observations</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
-<span class="w">  </span><span class="sd">&quot;&quot;&quot;Whether to expose the true terminal observation for done environments while</span>
-<span class="sd">  keeping auto-reset enabled.</span>
+<span class="w">  </span><span class="sd">&quot;&quot;&quot;Whether to store the pre-reset observation of done environments under auto-reset.</span>
 
-<span class="sd">  When True (and ``auto_reset=True``), on any step where one or more environments</span>
-<span class="sd">  terminate or time out, ``step()`` stores their true terminal observation (the</span>
-<span class="sd">  real ``s_{t+1}``, before reset) in ``extras[&quot;terminal&quot;]``::</span>
+<span class="sd">  On steps where at least one environment resets, ``extras[&quot;terminal&quot;]`` holds::</span>
 
-<span class="sd">    extras[&quot;terminal&quot;] = {</span>
-<span class="sd">      &quot;env_ids&quot;: LongTensor,                  # the done environment indices, shape [k]</span>
-<span class="sd">      &quot;observations&quot;: {group: Tensor, ...},   # mirrors the obs dict, rows = [k]</span>
+<span class="sd">    {</span>
+<span class="sd">      &quot;env_ids&quot;: LongTensor,                  # done environment indices, shape [k]</span>
+<span class="sd">      &quot;observations&quot;: {group: Tensor, ...},   # same groups as obs, with k rows</span>
 <span class="sd">    }</span>
 
-<span class="sd">  The key is present only on steps where at least one environment resets, and only</span>
-<span class="sd">  when this flag is enabled. It is intended for algorithms that need the real next</span>
-<span class="sd">  state at episode boundaries (e.g. value bootstrapping at truncation, or AMP-style</span>
-<span class="sd">  style rewards) without giving up the standard auto-reset vectorized API. To build</span>
-<span class="sd">  a full ``[num_envs]`` next observation, scatter the terminal rows into the</span>
-<span class="sd">  returned observation::</span>
+<span class="sd">  Delay and history are applied, but noise is not. Terms that depend on commands use</span>
+<span class="sd">  the command from the previous control step.</span>
 
-<span class="sd">    next_obs = obs[group].clone()</span>
-<span class="sd">    if (term := extras.get(&quot;terminal&quot;)) is not None:</span>
-<span class="sd">      next_obs[term[&quot;env_ids&quot;]] = term[&quot;observations&quot;][group]</span>
-
-<span class="sd">  The terminal observation is a read-only snapshot: delay and history are applied,</span>
-<span class="sd">  but observation noise is *not* (it would draw from the RNG and perturb training),</span>
-<span class="sd">  and command resampling / step events are not re-run. For typical proprioceptive</span>
-<span class="sd">  observations this is exactly the terminal state; observations that depend on</span>
-<span class="sd">  commands reflect their value as of the previous control step. Enabling this flag</span>
-<span class="sd">  does not change the training trajectory; it only adds one ``forward``/``sense``</span>
-<span class="sd">  and an extra observation pass on steps where environments reset. This flag has no</span>
-<span class="sd">  effect when ``auto_reset=False`` (the returned observation is already terminal).</span>
+<span class="sd">  These steps run one extra ``forward()`` and ``sense()``, and evaluate observation</span>
+<span class="sd">  terms one extra time for all envs. Terms that keep state across calls or draw</span>
+<span class="sd">  random numbers will advance twice, so avoid combining them with this flag. Has no</span>
+<span class="sd">  effect when ``auto_reset=False``, where the returned observation is already terminal.</span>
 <span class="sd">  &quot;&quot;&quot;</span>
 
   <span class="n">scale_rewards_by_dt</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
@@ -936,8 +921,6 @@ document.write(`
       <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">auto_reset</span>
       <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">reset_env_ids</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">0</span>
     <span class="p">):</span>
-      <span class="c1"># Snapshot the true terminal observation (real s_{t+1}) for done envs</span>
-      <span class="c1"># before they are reset below. Must run before _reset_idx.</span>
       <span class="bp">self</span><span class="o">.</span><span class="n">_store_terminal_observations</span><span class="p">(</span><span class="n">reset_env_ids</span><span class="p">)</span>
     <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">auto_reset</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">reset_env_ids</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
       <span class="bp">self</span><span class="o">.</span><span class="n">recorder_manager</span><span class="o">.</span><span class="n">record_pre_reset</span><span class="p">(</span><span class="n">reset_env_ids</span><span class="p">)</span>
@@ -1092,24 +1075,10 @@ document.write(`
     <span class="bp">self</span><span class="o">.</span><span class="n">_manual_reset_pending</span><span class="p">[</span><span class="n">env_ids</span><span class="p">]</span> <span class="o">=</span> <span class="kc">False</span>
 
   <span class="k">def</span><span class="w"> </span><span class="nf">_store_terminal_observations</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">env_ids</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Snapshot the true terminal observation for done envs into extras.</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Store the pre-reset observation of ``env_ids`` in extras.</span>
 
-<span class="sd">    Called from ``step()`` before resetting ``env_ids``. Refreshes derived</span>
-<span class="sd">    quantities and sensors at the terminal (pre-reset) state so the snapshot</span>
-<span class="sd">    matches what ``step()`` would return with ``auto_reset=False``. Both</span>
-<span class="sd">    ``forward()`` and ``sense()`` are deterministic, draw no RNG, and do not</span>
-<span class="sd">    modify ``qpos``/``qvel``, and the peek observation pass mutates no buffers,</span>
-<span class="sd">    so this does not perturb the training trajectory.</span>
-
-<span class="sd">    This extra ``forward()`` precedes the unconditional ``forward()`` later in</span>
-<span class="sd">    ``step()``. That is safe because ``forward()`` is a fixed point: it writes</span>
-<span class="sd">    ``qacc`` into ``qacc_warmstart``, and re-solving from that warm start</span>
-<span class="sd">    reproduces the same ``qacc`` (verified to bit-equality on contact-rich</span>
-<span class="sd">    envs). So the extra call cannot change the result of the subsequent</span>
-<span class="sd">    ``forward()``; it is redundant compute on reset steps, not a perturbation.</span>
-<span class="sd">    (A deliberately under-converged solver would weaken this, at the cost of a</span>
-<span class="sd">    one-substep difference for done envs only.) See</span>
-<span class="sd">    :attr:`ManagerBasedRlEnvCfg.capture_terminal_observations`.</span>
+<span class="sd">    The extra forward() does not perturb the simulation: it stores qacc as the</span>
+<span class="sd">    warm start, and re-solving from there reproduces the same qacc.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="bp">self</span><span class="o">.</span><span class="n">sim</span><span class="o">.</span><span class="n">forward</span><span class="p">()</span>
     <span class="bp">self</span><span class="o">.</span><span class="n">sim</span><span class="o">.</span><span class="n">sense</span><span class="p">()</span>
@@ -1125,12 +1094,7 @@ document.write(`
   <span class="n">obs</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">]],</span>
   <span class="n">env_ids</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">]]:</span>
-<span class="w">  </span><span class="sd">&quot;&quot;&quot;Extract and clone the rows for ``env_ids`` from an observation dict.</span>
-
-<span class="sd">  Mirrors the structure of ``obs`` (concatenated groups are tensors; non-</span>
-<span class="sd">  concatenated groups are term dicts), returning ``[len(env_ids), ...]`` rows.</span>
-<span class="sd">  Clones so the result does not alias the live observation buffers.</span>
-<span class="sd">  &quot;&quot;&quot;</span>
+<span class="w">  </span><span class="sd">&quot;&quot;&quot;Copy the rows for ``env_ids`` from an observation dict.&quot;&quot;&quot;</span>
   <span class="n">selected</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
   <span class="k">for</span> <span class="n">group</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">obs</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">):</span>

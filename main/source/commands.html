@@ -586,11 +586,11 @@ actual robot.</p>
 <h2>Writing custom command terms<a class="headerlink" href="#writing-custom-command-terms" title="Link to this heading">#</a></h2>
 <p>A custom command term is a class inheriting from <code class="docutils literal notranslate"><span class="pre">CommandTerm</span></code> paired
 with a configuration dataclass inheriting from <code class="docutils literal notranslate"><span class="pre">CommandTermCfg</span></code>. The
-term must implement four methods: <code class="docutils literal notranslate"><span class="pre">_resample_command(env_ids)</span></code> to
-sample new goals, <code class="docutils literal notranslate"><span class="pre">_update_command(env_ids)</span></code> for per-step updates,
-<code class="docutils literal notranslate"><span class="pre">_update_metrics()</span></code> for logging, and a <code class="docutils literal notranslate"><span class="pre">command</span></code> property returning
-the current goal tensor. The base class manages the resampling timer
-and reset logic automatically.</p>
+term must implement <code class="docutils literal notranslate"><span class="pre">_resample_command(env_ids)</span></code> to sample new goals,
+<code class="docutils literal notranslate"><span class="pre">_update_command(env_ids)</span></code> for per-step updates, and a <code class="docutils literal notranslate"><span class="pre">command</span></code>
+property returning the current goal tensor. Terms that log metrics also
+override <code class="docutils literal notranslate"><span class="pre">_update_metrics()</span></code>. The base class manages the resampling
+timer and reset logic automatically.</p>
 <p><code class="docutils literal notranslate"><span class="pre">_update_command</span></code> is called in two situations. On every environment
 step it receives <code class="docutils literal notranslate"><span class="pre">env_ids=None</span></code>, meaning update all environments.
 After a reset it is called again with the ids of the environments that
