@@ -571,6 +571,40 @@ document.write(`
 <span class="sd">  their own training loop (or a wrapper that handles the reset between steps).</span>
 <span class="sd">  &quot;&quot;&quot;</span>
 
+  <span class="n">capture_terminal_observations</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+<span class="w">  </span><span class="sd">&quot;&quot;&quot;Whether to expose the true terminal observation for done environments while</span>
+<span class="sd">  keeping auto-reset enabled.</span>
+
+<span class="sd">  When True (and ``auto_reset=True``), on any step where one or more environments</span>
+<span class="sd">  terminate or time out, ``step()`` stores their true terminal observation (the</span>
+<span class="sd">  real ``s_{t+1}``, before reset) in ``extras[&quot;terminal&quot;]``::</span>
+
+<span class="sd">    extras[&quot;terminal&quot;] = {</span>
+<span class="sd">      &quot;env_ids&quot;: LongTensor,                  # the done environment indices, shape [k]</span>
+<span class="sd">      &quot;observations&quot;: {group: Tensor, ...},   # mirrors the obs dict, rows = [k]</span>
+<span class="sd">    }</span>
+
+<span class="sd">  The key is present only on steps where at least one environment resets, and only</span>
+<span class="sd">  when this flag is enabled. It is intended for algorithms that need the real next</span>
+<span class="sd">  state at episode boundaries (e.g. value bootstrapping at truncation, or AMP-style</span>
+<span class="sd">  style rewards) without giving up the standard auto-reset vectorized API. To build</span>
+<span class="sd">  a full ``[num_envs]`` next observation, scatter the terminal rows into the</span>
+<span class="sd">  returned observation::</span>
+
+<span class="sd">    next_obs = obs[group].clone()</span>
+<span class="sd">    if (term := extras.get(&quot;terminal&quot;)) is not None:</span>
+<span class="sd">      next_obs[term[&quot;env_ids&quot;]] = term[&quot;observations&quot;][group]</span>
+
+<span class="sd">  The terminal observation is a read-only snapshot: delay and history are applied,</span>
+<span class="sd">  but observation noise is *not* (it would draw from the RNG and perturb training),</span>
+<span class="sd">  and command resampling / step events are not re-run. For typical proprioceptive</span>
+<span class="sd">  observations this is exactly the terminal state; observations that depend on</span>
+<span class="sd">  commands reflect their value as of the previous control step. Enabling this flag</span>
+<span class="sd">  does not change the training trajectory; it only adds one ``forward``/``sense``</span>
+<span class="sd">  and an extra observation pass on steps where environments reset. This flag has no</span>
+<span class="sd">  effect when ``auto_reset=False`` (the returned observation is already terminal).</span>
+<span class="sd">  &quot;&quot;&quot;</span>
+
   <span class="n">scale_rewards_by_dt</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
 <span class="w">  </span><span class="sd">&quot;&quot;&quot;Whether to multiply rewards by the environment step duration (dt).</span>
 
@@ -795,6 +829,7 @@ document.write(`
     <span class="k">if</span> <span class="n">seed</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
       <span class="bp">self</span><span class="o">.</span><span class="n">seed</span><span class="p">(</span><span class="n">seed</span><span class="p">)</span>
     <span class="bp">self</span><span class="o">.</span><span class="n">extras</span><span class="p">[</span><span class="s2">&quot;log&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">()</span>
+    <span class="bp">self</span><span class="o">.</span><span class="n">extras</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">&quot;terminal&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
     <span class="bp">self</span><span class="o">.</span><span class="n">_reset_idx</span><span class="p">(</span><span class="n">env_ids</span><span class="p">)</span>
     <span class="bp">self</span><span class="o">.</span><span class="n">scene</span><span class="o">.</span><span class="n">write_data_to_sim</span><span class="p">(</span><span class="n">env_ids</span><span class="o">=</span><span class="n">env_ids</span><span class="p">)</span>
     <span class="bp">self</span><span class="o">.</span><span class="n">sim</span><span class="o">.</span><span class="n">forward</span><span class="p">()</span>
@@ -861,6 +896,7 @@ document.write(`
       <span class="p">)</span>
 
     <span class="bp">self</span><span class="o">.</span><span class="n">extras</span><span class="p">[</span><span class="s2">&quot;log&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">()</span>
+    <span class="bp">self</span><span class="o">.</span><span class="n">extras</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">&quot;terminal&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
     <span class="bp">self</span><span class="o">.</span><span class="n">action_manager</span><span class="o">.</span><span class="n">process_action</span><span class="p">(</span><span class="n">action</span><span class="o">.</span><span class="n">to</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">device</span><span class="p">))</span>
 
     <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">decimation</span><span class="p">):</span>
@@ -895,6 +931,14 @@ document.write(`
 
     <span class="c1"># Reset envs that terminated/timed-out and log the episode info.</span>
     <span class="n">reset_env_ids</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">reset_buf</span><span class="o">.</span><span class="n">nonzero</span><span class="p">(</span><span class="n">as_tuple</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span><span class="o">.</span><span class="n">squeeze</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">)</span>
+    <span class="k">if</span> <span class="p">(</span>
+      <span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">capture_terminal_observations</span>
+      <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">auto_reset</span>
+      <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">reset_env_ids</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">0</span>
+    <span class="p">):</span>
+      <span class="c1"># Snapshot the true terminal observation (real s_{t+1}) for done envs</span>
+      <span class="c1"># before they are reset below. Must run before _reset_idx.</span>
+      <span class="bp">self</span><span class="o">.</span><span class="n">_store_terminal_observations</span><span class="p">(</span><span class="n">reset_env_ids</span><span class="p">)</span>
     <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">auto_reset</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">reset_env_ids</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
       <span class="bp">self</span><span class="o">.</span><span class="n">recorder_manager</span><span class="o">.</span><span class="n">record_pre_reset</span><span class="p">(</span><span class="n">reset_env_ids</span><span class="p">)</span>
       <span class="bp">self</span><span class="o">.</span><span class="n">_reset_idx</span><span class="p">(</span><span class="n">reset_env_ids</span><span class="p">)</span>
@@ -1045,8 +1089,55 @@ document.write(`
     <span class="bp">self</span><span class="o">.</span><span class="n">extras</span><span class="p">[</span><span class="s2">&quot;log&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">info</span><span class="p">)</span>
     <span class="c1"># reset the episode length buffer.</span>
     <span class="bp">self</span><span class="o">.</span><span class="n">episode_length_buf</span><span class="p">[</span><span class="n">env_ids</span><span class="p">]</span> <span class="o">=</span> <span class="mi">0</span>
-    <span class="bp">self</span><span class="o">.</span><span class="n">_manual_reset_pending</span><span class="p">[</span><span class="n">env_ids</span><span class="p">]</span> <span class="o">=</span> <span class="kc">False</span></div>
+    <span class="bp">self</span><span class="o">.</span><span class="n">_manual_reset_pending</span><span class="p">[</span><span class="n">env_ids</span><span class="p">]</span> <span class="o">=</span> <span class="kc">False</span>
 
+  <span class="k">def</span><span class="w"> </span><span class="nf">_store_terminal_observations</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">env_ids</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Snapshot the true terminal observation for done envs into extras.</span>
+
+<span class="sd">    Called from ``step()`` before resetting ``env_ids``. Refreshes derived</span>
+<span class="sd">    quantities and sensors at the terminal (pre-reset) state so the snapshot</span>
+<span class="sd">    matches what ``step()`` would return with ``auto_reset=False``. Both</span>
+<span class="sd">    ``forward()`` and ``sense()`` are deterministic, draw no RNG, and do not</span>
+<span class="sd">    modify ``qpos``/``qvel``, and the peek observation pass mutates no buffers,</span>
+<span class="sd">    so this does not perturb the training trajectory.</span>
+
+<span class="sd">    This extra ``forward()`` precedes the unconditional ``forward()`` later in</span>
+<span class="sd">    ``step()``. That is safe because ``forward()`` is a fixed point: it writes</span>
+<span class="sd">    ``qacc`` into ``qacc_warmstart``, and re-solving from that warm start</span>
+<span class="sd">    reproduces the same ``qacc`` (verified to bit-equality on contact-rich</span>
+<span class="sd">    envs). So the extra call cannot change the result of the subsequent</span>
+<span class="sd">    ``forward()``; it is redundant compute on reset steps, not a perturbation.</span>
+<span class="sd">    (A deliberately under-converged solver would weaken this, at the cost of a</span>
+<span class="sd">    one-substep difference for done envs only.) See</span>
+<span class="sd">    :attr:`ManagerBasedRlEnvCfg.capture_terminal_observations`.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="bp">self</span><span class="o">.</span><span class="n">sim</span><span class="o">.</span><span class="n">forward</span><span class="p">()</span>
+    <span class="bp">self</span><span class="o">.</span><span class="n">sim</span><span class="o">.</span><span class="n">sense</span><span class="p">()</span>
+    <span class="n">terminal_obs</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">observation_manager</span><span class="o">.</span><span class="n">compute</span><span class="p">(</span><span class="n">peek</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="bp">self</span><span class="o">.</span><span class="n">extras</span><span class="p">[</span><span class="s2">&quot;terminal&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
+      <span class="s2">&quot;env_ids&quot;</span><span class="p">:</span> <span class="n">env_ids</span><span class="o">.</span><span class="n">clone</span><span class="p">(),</span>
+      <span class="s2">&quot;observations&quot;</span><span class="p">:</span> <span class="n">_select_env_observations</span><span class="p">(</span><span class="n">terminal_obs</span><span class="p">,</span> <span class="n">env_ids</span><span class="p">),</span>
+    <span class="p">}</span></div>
+
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_select_env_observations</span><span class="p">(</span>
+  <span class="n">obs</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">]],</span>
+  <span class="n">env_ids</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">]]:</span>
+<span class="w">  </span><span class="sd">&quot;&quot;&quot;Extract and clone the rows for ``env_ids`` from an observation dict.</span>
+
+<span class="sd">  Mirrors the structure of ``obs`` (concatenated groups are tensors; non-</span>
+<span class="sd">  concatenated groups are term dicts), returning ``[len(env_ids), ...]`` rows.</span>
+<span class="sd">  Clones so the result does not alias the live observation buffers.</span>
+<span class="sd">  &quot;&quot;&quot;</span>
+  <span class="n">selected</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
+  <span class="k">for</span> <span class="n">group</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">obs</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">):</span>
+      <span class="n">selected</span><span class="p">[</span><span class="n">group</span><span class="p">]</span> <span class="o">=</span> <span class="n">value</span><span class="p">[</span><span class="n">env_ids</span><span class="p">]</span><span class="o">.</span><span class="n">clone</span><span class="p">()</span>
+    <span class="k">else</span><span class="p">:</span>
+      <span class="n">selected</span><span class="p">[</span><span class="n">group</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="n">k</span><span class="p">:</span> <span class="n">v</span><span class="p">[</span><span class="n">env_ids</span><span class="p">]</span><span class="o">.</span><span class="n">clone</span><span class="p">()</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">value</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
+  <span class="k">return</span> <span class="n">selected</span>
 </pre></div>
 
                 </article>

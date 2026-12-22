@@ -738,6 +738,7 @@ document.write(`
     <span class="bp">self</span><span class="p">,</span>
     <span class="n">update_history</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">env_ids</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">peek</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
   <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">]]:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Compute observations for all groups.</span>
 
@@ -750,6 +751,14 @@ document.write(`
     <span class="k">assert</span> <span class="n">env_ids</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">update_history</span><span class="p">,</span> <span class="p">(</span>
       <span class="s2">&quot;env_ids is only meaningful with update_history=True (the reset path).&quot;</span>
     <span class="p">)</span>
+    <span class="c1"># Peek is a read-only snapshot (see compute_group): it never reads or writes</span>
+    <span class="c1"># the cache, never mutates delay/history buffers, and never draws RNG.</span>
+    <span class="k">if</span> <span class="n">peek</span><span class="p">:</span>
+      <span class="k">return</span> <span class="p">{</span>
+        <span class="n">group_name</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">compute_group</span><span class="p">(</span><span class="n">group_name</span><span class="p">,</span> <span class="n">peek</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">group_name</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_group_obs_term_names</span>
+      <span class="p">}</span>
+
     <span class="c1"># Return cached observations if not updating and cache exists.</span>
     <span class="c1"># This prevents double-pushing to delay buffers when compute() is called</span>
     <span class="c1"># multiple times per control step (e.g., in get_observations() after step()).</span>
@@ -763,12 +772,24 @@ document.write(`
     <span class="k">return</span> <span class="n">obs_buffer</span></div>
 
 
+<div class="viewcode-block" id="ObservationManager.compute_group">
+<a class="viewcode-back" href="../../../source/api/managers.html#mjlab.managers.ObservationManager.compute_group">[docs]</a>
   <span class="k">def</span><span class="w"> </span><span class="nf">compute_group</span><span class="p">(</span>
     <span class="bp">self</span><span class="p">,</span>
     <span class="n">group_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">update_history</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">env_ids</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">peek</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
   <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">|</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Compute observations for a single group.</span>
+
+<span class="sd">    When ``peek=True``, computes a read-only snapshot of the current observation</span>
+<span class="sd">    *without mutating any state*: delay and history buffers are queried via their</span>
+<span class="sd">    ``peek_append`` methods (no pointer advance, no lag resampling), and noise is</span>
+<span class="sd">    skipped (it would draw from the global RNG and perturb the training</span>
+<span class="sd">    trajectory). This is used to capture true terminal observations for done</span>
+<span class="sd">    environments under auto-reset. Shapes are identical to the non-peek result.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">group_cfg</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="p">[</span><span class="n">group_name</span><span class="p">]</span>
     <span class="n">group_term_names</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_group_obs_term_names</span><span class="p">[</span><span class="n">group_name</span><span class="p">]</span>
     <span class="n">group_obs</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
@@ -777,10 +798,14 @@ document.write(`
     <span class="p">)</span>
     <span class="k">for</span> <span class="n">term_name</span><span class="p">,</span> <span class="n">term_cfg</span> <span class="ow">in</span> <span class="n">obs_terms</span><span class="p">:</span>
       <span class="n">obs</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">Tensor</span> <span class="o">=</span> <span class="n">term_cfg</span><span class="o">.</span><span class="n">func</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_env</span><span class="p">,</span> <span class="o">**</span><span class="n">term_cfg</span><span class="o">.</span><span class="n">params</span><span class="p">)</span><span class="o">.</span><span class="n">clone</span><span class="p">()</span>
-      <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">term_cfg</span><span class="o">.</span><span class="n">noise</span><span class="p">,</span> <span class="n">noise_cfg</span><span class="o">.</span><span class="n">NoiseCfg</span><span class="p">):</span>
-        <span class="n">obs</span> <span class="o">=</span> <span class="n">term_cfg</span><span class="o">.</span><span class="n">noise</span><span class="o">.</span><span class="n">apply</span><span class="p">(</span><span class="n">obs</span><span class="p">)</span>
-      <span class="k">elif</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">term_cfg</span><span class="o">.</span><span class="n">noise</span><span class="p">,</span> <span class="n">noise_cfg</span><span class="o">.</span><span class="n">NoiseModelCfg</span><span class="p">):</span>
-        <span class="n">obs</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_group_obs_class_instances</span><span class="p">[</span><span class="n">group_name</span><span class="p">][</span><span class="n">term_name</span><span class="p">](</span><span class="n">obs</span><span class="p">)</span>
+      <span class="c1"># Noise is skipped on peek: NoiseCfg draws from the global RNG (which would</span>
+      <span class="c1"># perturb the training trajectory) and NoiseModelCfg carries per-step state</span>
+      <span class="c1"># (which would be advanced twice). Terminal observations are noise-free.</span>
+      <span class="k">if</span> <span class="ow">not</span> <span class="n">peek</span><span class="p">:</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">term_cfg</span><span class="o">.</span><span class="n">noise</span><span class="p">,</span> <span class="n">noise_cfg</span><span class="o">.</span><span class="n">NoiseCfg</span><span class="p">):</span>
+          <span class="n">obs</span> <span class="o">=</span> <span class="n">term_cfg</span><span class="o">.</span><span class="n">noise</span><span class="o">.</span><span class="n">apply</span><span class="p">(</span><span class="n">obs</span><span class="p">)</span>
+        <span class="k">elif</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">term_cfg</span><span class="o">.</span><span class="n">noise</span><span class="p">,</span> <span class="n">noise_cfg</span><span class="o">.</span><span class="n">NoiseModelCfg</span><span class="p">):</span>
+          <span class="n">obs</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_group_obs_class_instances</span><span class="p">[</span><span class="n">group_name</span><span class="p">][</span><span class="n">term_name</span><span class="p">](</span><span class="n">obs</span><span class="p">)</span>
       <span class="k">if</span> <span class="n">term_cfg</span><span class="o">.</span><span class="n">clip</span><span class="p">:</span>
         <span class="n">obs</span> <span class="o">=</span> <span class="n">obs</span><span class="o">.</span><span class="n">clip_</span><span class="p">(</span><span class="nb">min</span><span class="o">=</span><span class="n">term_cfg</span><span class="o">.</span><span class="n">clip</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="nb">max</span><span class="o">=</span><span class="n">term_cfg</span><span class="o">.</span><span class="n">clip</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>
       <span class="k">if</span> <span class="n">term_cfg</span><span class="o">.</span><span class="n">scale</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
@@ -796,7 +821,9 @@ document.write(`
 
       <span class="k">if</span> <span class="n">term_cfg</span><span class="o">.</span><span class="n">delay_max_lag</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
         <span class="n">delay_buffer</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_group_obs_term_delay_buffer</span><span class="p">[</span><span class="n">group_name</span><span class="p">][</span><span class="n">term_name</span><span class="p">]</span>
-        <span class="k">if</span> <span class="n">env_ids</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">delay_buffer</span><span class="o">.</span><span class="n">is_initialized</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">peek</span><span class="p">:</span>
+          <span class="n">obs</span> <span class="o">=</span> <span class="n">delay_buffer</span><span class="o">.</span><span class="n">peek_append</span><span class="p">(</span><span class="n">obs</span><span class="p">)</span>
+        <span class="k">elif</span> <span class="n">env_ids</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">delay_buffer</span><span class="o">.</span><span class="n">is_initialized</span><span class="p">:</span>
           <span class="n">delay_buffer</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">obs</span><span class="p">)</span>
           <span class="n">obs</span> <span class="o">=</span> <span class="n">delay_buffer</span><span class="o">.</span><span class="n">compute</span><span class="p">()</span>
         <span class="k">else</span><span class="p">:</span>
@@ -804,16 +831,20 @@ document.write(`
           <span class="n">obs</span> <span class="o">=</span> <span class="n">delay_buffer</span><span class="o">.</span><span class="n">peek</span><span class="p">()</span>
       <span class="k">if</span> <span class="n">term_cfg</span><span class="o">.</span><span class="n">history_length</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
         <span class="n">circular_buffer</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_group_obs_term_history_buffer</span><span class="p">[</span><span class="n">group_name</span><span class="p">][</span><span class="n">term_name</span><span class="p">]</span>
-        <span class="k">if</span> <span class="n">env_ids</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">circular_buffer</span><span class="o">.</span><span class="n">is_initialized</span><span class="p">:</span>
-          <span class="k">if</span> <span class="n">update_history</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">circular_buffer</span><span class="o">.</span><span class="n">is_initialized</span><span class="p">:</span>
-            <span class="n">circular_buffer</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">obs</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">peek</span><span class="p">:</span>
+          <span class="n">history</span> <span class="o">=</span> <span class="n">circular_buffer</span><span class="o">.</span><span class="n">peek_append</span><span class="p">(</span><span class="n">obs</span><span class="p">)</span>
         <span class="k">else</span><span class="p">:</span>
-          <span class="n">circular_buffer</span><span class="o">.</span><span class="n">backfill</span><span class="p">(</span><span class="n">obs</span><span class="p">,</span> <span class="n">env_ids</span><span class="p">)</span>
+          <span class="k">if</span> <span class="n">env_ids</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">circular_buffer</span><span class="o">.</span><span class="n">is_initialized</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">update_history</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">circular_buffer</span><span class="o">.</span><span class="n">is_initialized</span><span class="p">:</span>
+              <span class="n">circular_buffer</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">obs</span><span class="p">)</span>
+          <span class="k">else</span><span class="p">:</span>
+            <span class="n">circular_buffer</span><span class="o">.</span><span class="n">backfill</span><span class="p">(</span><span class="n">obs</span><span class="p">,</span> <span class="n">env_ids</span><span class="p">)</span>
+          <span class="n">history</span> <span class="o">=</span> <span class="n">circular_buffer</span><span class="o">.</span><span class="n">buffer</span>
 
         <span class="k">if</span> <span class="n">term_cfg</span><span class="o">.</span><span class="n">flatten_history_dim</span><span class="p">:</span>
-          <span class="n">group_obs</span><span class="p">[</span><span class="n">term_name</span><span class="p">]</span> <span class="o">=</span> <span class="n">circular_buffer</span><span class="o">.</span><span class="n">buffer</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_env</span><span class="o">.</span><span class="n">num_envs</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">)</span>
+          <span class="n">group_obs</span><span class="p">[</span><span class="n">term_name</span><span class="p">]</span> <span class="o">=</span> <span class="n">history</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_env</span><span class="o">.</span><span class="n">num_envs</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">)</span>
         <span class="k">else</span><span class="p">:</span>
-          <span class="n">group_obs</span><span class="p">[</span><span class="n">term_name</span><span class="p">]</span> <span class="o">=</span> <span class="n">circular_buffer</span><span class="o">.</span><span class="n">buffer</span>
+          <span class="n">group_obs</span><span class="p">[</span><span class="n">term_name</span><span class="p">]</span> <span class="o">=</span> <span class="n">history</span>
       <span class="k">else</span><span class="p">:</span>
         <span class="n">group_obs</span><span class="p">[</span><span class="n">term_name</span><span class="p">]</span> <span class="o">=</span> <span class="n">obs</span>
 
@@ -840,7 +871,8 @@ document.write(`
           <span class="n">result</span><span class="p">,</span> <span class="n">context</span><span class="o">=</span><span class="n">group_name</span><span class="p">,</span> <span class="n">policy</span><span class="o">=</span><span class="n">group_cfg</span><span class="o">.</span><span class="n">nan_policy</span>
         <span class="p">)</span>
       <span class="k">return</span> <span class="n">result</span>
-    <span class="k">return</span> <span class="n">group_obs</span>
+    <span class="k">return</span> <span class="n">group_obs</span></div>
+
 
   <span class="k">def</span><span class="w"> </span><span class="nf">_prepare_terms</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
     <span class="bp">self</span><span class="o">.</span><span class="n">_group_obs_term_names</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">()</span>

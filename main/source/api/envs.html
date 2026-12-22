@@ -508,6 +508,7 @@ document.write(`
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#mjlab.envs.ManagerBasedRlEnvCfg.recorders"><code class="docutils literal notranslate"><span class="pre">ManagerBasedRlEnvCfg.recorders</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#mjlab.envs.ManagerBasedRlEnvCfg.is_finite_horizon"><code class="docutils literal notranslate"><span class="pre">ManagerBasedRlEnvCfg.is_finite_horizon</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#mjlab.envs.ManagerBasedRlEnvCfg.auto_reset"><code class="docutils literal notranslate"><span class="pre">ManagerBasedRlEnvCfg.auto_reset</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#mjlab.envs.ManagerBasedRlEnvCfg.capture_terminal_observations"><code class="docutils literal notranslate"><span class="pre">ManagerBasedRlEnvCfg.capture_terminal_observations</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#mjlab.envs.ManagerBasedRlEnvCfg.scale_rewards_by_dt"><code class="docutils literal notranslate"><span class="pre">ManagerBasedRlEnvCfg.scale_rewards_by_dt</span></code></a></li>
 </ul>
 </li>
@@ -791,6 +792,41 @@ their own training loop (or a wrapper that handles the reset between steps).</p>
 </dd></dl>
 
 <dl class="py attribute">
+<dt class="sig sig-object py" id="mjlab.envs.ManagerBasedRlEnvCfg.capture_terminal_observations">
+<span class="sig-name descname"><span class="pre">capture_terminal_observations</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><span class="pre">bool</span></a></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">False</span></em><a class="headerlink" href="#mjlab.envs.ManagerBasedRlEnvCfg.capture_terminal_observations" title="Link to this definition">#</a></dt>
+<dd><p>Whether to expose the true terminal observation for done environments while
+keeping auto-reset enabled.</p>
+<p>When True (and <code class="docutils literal notranslate"><span class="pre">auto_reset=True</span></code>), on any step where one or more environments
+terminate or time out, <code class="docutils literal notranslate"><span class="pre">step()</span></code> stores their true terminal observation (the
+real <code class="docutils literal notranslate"><span class="pre">s_{t+1}</span></code>, before reset) in <code class="docutils literal notranslate"><span class="pre">extras[&quot;terminal&quot;]</span></code>:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">extras</span><span class="p">[</span><span class="s2">&quot;terminal&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
+  <span class="s2">&quot;env_ids&quot;</span><span class="p">:</span> <span class="n">LongTensor</span><span class="p">,</span>                  <span class="c1"># the done environment indices, shape [k]</span>
+  <span class="s2">&quot;observations&quot;</span><span class="p">:</span> <span class="p">{</span><span class="n">group</span><span class="p">:</span> <span class="n">Tensor</span><span class="p">,</span> <span class="o">...</span><span class="p">},</span>   <span class="c1"># mirrors the obs dict, rows = [k]</span>
+<span class="p">}</span>
+</pre></div>
+</div>
+<p>The key is present only on steps where at least one environment resets, and only
+when this flag is enabled. It is intended for algorithms that need the real next
+state at episode boundaries (e.g. value bootstrapping at truncation, or AMP-style
+style rewards) without giving up the standard auto-reset vectorized API. To build
+a full <code class="docutils literal notranslate"><span class="pre">[num_envs]</span></code> next observation, scatter the terminal rows into the
+returned observation:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">next_obs</span> <span class="o">=</span> <span class="n">obs</span><span class="p">[</span><span class="n">group</span><span class="p">]</span><span class="o">.</span><span class="n">clone</span><span class="p">()</span>
+<span class="k">if</span> <span class="p">(</span><span class="n">term</span> <span class="o">:=</span> <span class="n">extras</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;terminal&quot;</span><span class="p">))</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+  <span class="n">next_obs</span><span class="p">[</span><span class="n">term</span><span class="p">[</span><span class="s2">&quot;env_ids&quot;</span><span class="p">]]</span> <span class="o">=</span> <span class="n">term</span><span class="p">[</span><span class="s2">&quot;observations&quot;</span><span class="p">][</span><span class="n">group</span><span class="p">]</span>
+</pre></div>
+</div>
+<p>The terminal observation is a read-only snapshot: delay and history are applied,
+but observation noise is <em>not</em> (it would draw from the RNG and perturb training),
+and command resampling / step events are not re-run. For typical proprioceptive
+observations this is exactly the terminal state; observations that depend on
+commands reflect their value as of the previous control step. Enabling this flag
+does not change the training trajectory; it only adds one <code class="docutils literal notranslate"><span class="pre">forward</span></code>/<code class="docutils literal notranslate"><span class="pre">sense</span></code>
+and an extra observation pass on steps where environments reset. This flag has no
+effect when <code class="docutils literal notranslate"><span class="pre">auto_reset=False</span></code> (the returned observation is already terminal).</p>
+</dd></dl>
+
+<dl class="py attribute">
 <dt class="sig sig-object py" id="mjlab.envs.ManagerBasedRlEnvCfg.scale_rewards_by_dt">
 <span class="sig-name descname"><span class="pre">scale_rewards_by_dt</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><span class="pre">bool</span></a></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">True</span></em><a class="headerlink" href="#mjlab.envs.ManagerBasedRlEnvCfg.scale_rewards_by_dt" title="Link to this definition">#</a></dt>
 <dd><p>Whether to multiply rewards by the environment step duration (dt).</p>
@@ -943,6 +979,7 @@ If iterable is specified the tuple is initialized from iterable’s items.</p>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#mjlab.envs.ManagerBasedRlEnvCfg.recorders"><code class="docutils literal notranslate"><span class="pre">ManagerBasedRlEnvCfg.recorders</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#mjlab.envs.ManagerBasedRlEnvCfg.is_finite_horizon"><code class="docutils literal notranslate"><span class="pre">ManagerBasedRlEnvCfg.is_finite_horizon</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#mjlab.envs.ManagerBasedRlEnvCfg.auto_reset"><code class="docutils literal notranslate"><span class="pre">ManagerBasedRlEnvCfg.auto_reset</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#mjlab.envs.ManagerBasedRlEnvCfg.capture_terminal_observations"><code class="docutils literal notranslate"><span class="pre">ManagerBasedRlEnvCfg.capture_terminal_observations</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#mjlab.envs.ManagerBasedRlEnvCfg.scale_rewards_by_dt"><code class="docutils literal notranslate"><span class="pre">ManagerBasedRlEnvCfg.scale_rewards_by_dt</span></code></a></li>
 </ul>
 </li>

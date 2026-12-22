@@ -582,6 +582,8 @@ fields to the exported ONNX metadata by overriding it, and
 The velocity, manipulation and tracking runners now share this export path.</p></li>
 <li><p>The Unitree G1 model limits ankle roll and pitch jointly, with fixed tendons that
 model the coupled mechanical stops of the push-rod ankle.</p></li>
+<li><p>Added <code class="docutils literal notranslate"><span class="pre">ManagerBasedRlEnvCfg.capture_terminal_observations</span></code> to store the pre-reset
+observation of done environments in <code class="docutils literal notranslate"><span class="pre">extras[&quot;terminal&quot;]</span></code> <a class="extlink-issue reference external" href="https://github.com/mujocolab/mjlab/issues/1026">#1026</a>.</p></li>
 </ul>
 </section>
 <section id="changed">
