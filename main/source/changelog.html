@@ -657,6 +657,8 @@ and <code class="docutils literal notranslate"><span class="pre">last</span></co
 <li><p>Domain randomization of body poses, centers of mass, masses and <code class="docutils literal notranslate"><span class="pre">qpos0</span></code> now keeps
 equality constraint anchors (<code class="docutils literal notranslate"><span class="pre">eq_data</span></code>) and tracking camera and light references
 per world. Previously every world used world 0’s values.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">--agent.resume</span></code> with multiple GPUs now loads the latest previous run. The
+checkpoint, including a W&amp;B download, is now resolved once before the workers start.</p></li>
 <li><p>Randomizing <code class="docutils literal notranslate"><span class="pre">geom_size</span></code>, <code class="docutils literal notranslate"><span class="pre">geom_pos</span></code>, <code class="docutils literal notranslate"><span class="pre">geom_quat</span></code> or <code class="docutils literal notranslate"><span class="pre">site_pos</span></code> in models
 with spatial tendons now recomputes tendon rest lengths and inverse weights, and
 randomizing <code class="docutils literal notranslate"><span class="pre">site_pos</span></code> or <code class="docutils literal notranslate"><span class="pre">site_quat</span></code> with site transmission actuators now
