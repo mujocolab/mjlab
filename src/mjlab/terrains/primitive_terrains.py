@@ -782,9 +782,7 @@ class BoxRandomSpreadTerrainCfg(SubTerrainCfg):
       geometries.append(TerrainGeometry(geom=platform_geom, color=(0.4, 0.4, 0.4, 1.0)))
 
     platform_half = self.platform_width / 2
-    terrain_center = self.size[0] / 2
-    platform_min = terrain_center - platform_half
-    platform_max = terrain_center + platform_half
+    center_x, center_y = self.size[0] / 2, self.size[1] / 2
 
     for _ in range(num_boxes):
       # Random size.
@@ -795,24 +793,30 @@ class BoxRandomSpreadTerrainCfg(SubTerrainCfg):
       # Scale height by difficulty.
       height = height * (0.2 + 0.8 * difficulty)
 
+      # Random orientation (yaw).
+      yaw = np.deg2rad(rng.uniform(*self.box_yaw_range))
+
+      # Half extents of the rotated box along the terrain axes.
+      cos_yaw, sin_yaw = abs(np.cos(yaw)), abs(np.sin(yaw))
+      half_x = (size_x * cos_yaw + size_y * sin_yaw) / 2
+      half_y = (size_x * sin_yaw + size_y * cos_yaw) / 2
+
       # Random position within inner area.
       pos_x = rng.uniform(
-        self.border_width + size_x / 2, self.size[0] - self.border_width - size_x / 2
+        self.border_width + half_x, self.size[0] - self.border_width - half_x
       )
       pos_y = rng.uniform(
-        self.border_width + size_y / 2, self.size[1] - self.border_width - size_y / 2
+        self.border_width + half_y, self.size[1] - self.border_width - half_y
       )
 
       # Avoid platform.
-      if (platform_min - size_x / 2 <= pos_x <= platform_max + size_x / 2) and (
-        platform_min - size_y / 2 <= pos_y <= platform_max + size_y / 2
+      if (
+        abs(pos_x - center_x) <= platform_half + half_x
+        and abs(pos_y - center_y) <= platform_half + half_y
       ):
         continue
 
       pos_z = height / 2
-
-      # Random orientation (yaw).
-      yaw = np.deg2rad(rng.uniform(*self.box_yaw_range))
 
       rgba = brand_ramp(_MUJOCO_BLUE, rng.uniform(0.3, 0.8))
 
