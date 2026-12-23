@@ -11,6 +11,7 @@ from mjlab.terrains.primitive_terrains import (
   _MIN_BORDER_HEIGHT,
   BoxInvertedPyramidStairsTerrainCfg,
   BoxPyramidStairsTerrainCfg,
+  BoxRandomSpreadTerrainCfg,
   BoxSteppingStonesTerrainCfg,
 )
 from mjlab.terrains.terrain_generator import (
@@ -136,6 +137,34 @@ def test_preset_compiles_across_difficulty(preset_name, difficulty):
   # Compiling validates geom/hfield sizes and rgba values (catches NaNs and
   # non-positive sizes that MuJoCo rejects).
   spec.compile()
+
+
+@pytest.mark.parametrize("size", [(8.0, 8.0), (8.0, 4.0)])
+def test_random_spread_boxes_avoid_platform_and_border(size):
+  """Rotated boxes must stay off the spawn platform and inside the border."""
+  cfg = BoxRandomSpreadTerrainCfg(size=size, box_length_range=(0.3, 2.0))
+  offsets = np.linspace(-0.5, 0.5, 21) * cfg.platform_width
+  grid = np.stack(np.meshgrid(offsets, offsets), axis=-1).reshape(-1, 2)
+  platform = np.array(size) / 2 + grid
+  corner_signs = np.array([[1, 1], [1, -1], [-1, 1], [-1, -1]])
+
+  for seed in range(5):
+    spec = mujoco.MjSpec()
+    spec.worldbody.add_body(name="terrain")
+    out = cfg.function(difficulty=1.0, spec=spec, rng=np.random.default_rng(seed))
+    # The floor and border frame are below z=0.
+    boxes = [g.geom for g in out.geometries if g.geom is not None and g.geom.pos[2] > 0]
+    assert boxes
+    for box in boxes:
+      yaw = 2 * np.arctan2(box.quat[3], box.quat[0])
+      rot = np.array([[np.cos(yaw), -np.sin(yaw)], [np.sin(yaw), np.cos(yaw)]])
+
+      platform_in_box = (platform - box.pos[:2]) @ rot
+      assert not np.any(np.all(np.abs(platform_in_box) < box.size[:2], axis=1))
+
+      corners = box.pos[:2] + (corner_signs * box.size[:2]) @ rot.T
+      assert np.all(corners > cfg.border_width - 1e-6)
+      assert np.all(corners < np.array(size) - cfg.border_width + 1e-6)
 
 
 @dataclass(kw_only=True)
