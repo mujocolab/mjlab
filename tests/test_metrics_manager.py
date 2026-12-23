@@ -108,6 +108,7 @@ def test_null_metrics_manager(mock_env):
   """NullMetricsManager doesn't crash and returns empty dict on reset."""
   manager = NullMetricsManager()
   manager.compute()
+  assert manager.reduce(env_ids=torch.tensor([0])) == {}
   assert manager.reset(env_ids=torch.tensor([0])) == {}
 
 
@@ -357,6 +358,80 @@ def test_reduce_max_with_per_substep(mock_env):
 
   # Max of step averages: max(1.5, 3.5) = 3.5
   assert info["Episode_Metrics/sub_max"].item() == pytest.approx(3.5)
+
+
+def test_reduce_does_not_modify_state(mock_env):
+  """reduce() is read-only: repeated calls agree and no buffer changes."""
+
+  def constant_metric(env):
+    return torch.full((env.num_envs,), 2.0, device=env.device)
+
+  cfg = {
+    mode: MetricsTermCfg(func=constant_metric, params={}, reduce=mode)
+    for mode in ("mean", "last", "max", "sum")
+  }
+  manager = MetricsManager(cfg, mock_env)
+  for _ in range(3):
+    manager.compute()
+
+  # Three steps of 2.0 each.
+  expected = {"mean": 2.0, "last": 2.0, "max": 2.0, "sum": 6.0}
+  # A reduce() that cleared any buffer would change the second result.
+  for _ in range(2):
+    info = manager.reduce()
+    for mode, value in expected.items():
+      assert info[f"Episode_Metrics/{mode}"].item() == pytest.approx(value)
+
+
+def test_reduce_env_ids_selection(mock_env):
+  """reduce() averages over all envs by default and over a subset when given."""
+  cfg = {
+    "mean_term": MetricsTermCfg(
+      func=lambda env: torch.arange(env.num_envs, dtype=torch.float), reduce="mean"
+    ),
+    "last_term": MetricsTermCfg(
+      func=lambda env: torch.arange(env.num_envs, dtype=torch.float), reduce="last"
+    ),
+  }
+  manager = MetricsManager(cfg, mock_env)
+  manager.compute()
+
+  # Per-env values are [0, 1, 2, 3].
+  for env_ids in (None, slice(None)):
+    info = manager.reduce(env_ids)
+    assert info["Episode_Metrics/mean_term"].item() == pytest.approx(1.5)
+    assert info["Episode_Metrics/last_term"].item() == pytest.approx(1.5)
+
+  info = manager.reduce(torch.tensor([2, 3]))
+  assert info["Episode_Metrics/mean_term"].item() == pytest.approx(2.5)
+  assert info["Episode_Metrics/last_term"].item() == pytest.approx(2.5)
+
+
+def test_reset_returns_reduce_values_and_clears(mock_env):
+  """reset() reports what reduce() reports, then clears every reduce mode."""
+  step = [0]
+
+  def rising_metric(env):
+    step[0] += 1
+    return torch.full((env.num_envs,), float(step[0]), device=env.device)
+
+  cfg = {
+    "max_term": MetricsTermCfg(func=rising_metric, params={}, reduce="max"),
+    "sum_term": MetricsTermCfg(func=rising_metric, params={}, reduce="sum"),
+  }
+  manager = MetricsManager(cfg, mock_env)
+  for _ in range(3):
+    manager.compute()
+
+  expected = manager.reduce()
+  info = manager.reset()  # env_ids=None resets all envs.
+
+  assert info.keys() == expected.keys()
+  for key in info:
+    assert torch.equal(info[key], expected[key])
+  assert torch.all(manager._episode_max["max_term"] == float("-inf"))
+  assert torch.all(manager._episode_sums["sum_term"] == 0.0)
+  assert torch.all(manager._step_count == 0)
 
 
 def test_no_substep_terms_no_overhead(mock_env):

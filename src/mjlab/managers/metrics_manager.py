@@ -119,7 +119,7 @@ class MetricsManager(ManagerBase):
 
   # Methods.
 
-  def reset(
+  def reduce(
     self, env_ids: torch.Tensor | slice | None = None
   ) -> dict[str, torch.Tensor]:
     if env_ids is None:
@@ -133,7 +133,6 @@ class MetricsManager(ManagerBase):
       if reduce == "max":
         values = self._episode_max[key][env_ids]
         extras["Episode_Metrics/" + key] = torch.where(counts > 0, values, 0.0).mean()
-        self._episode_max[key][env_ids] = float("-inf")
 
       elif reduce == "last":
         values = self._step_values[env_ids, idx]
@@ -147,7 +146,20 @@ class MetricsManager(ManagerBase):
           self._episode_sums[key][env_ids] / safe_counts
         )
 
+    return extras
+
+  def reset(
+    self, env_ids: torch.Tensor | slice | None = None
+  ) -> dict[str, torch.Tensor]:
+    if env_ids is None:
+      env_ids = slice(None)
+    extras = self.reduce(env_ids)
+
+    for idx, key in enumerate(self._episode_sums):
+      if self._term_cfgs[idx].reduce == "max":
+        self._episode_max[key][env_ids] = float("-inf")
       self._episode_sums[key][env_ids] = 0.0
+
     self._step_count[env_ids] = 0
 
     for buf in self._substep_accum:
@@ -240,6 +252,9 @@ class NullMetricsManager:
     self, env_idx: int
   ) -> Sequence[tuple[str, Sequence[float]]]:
     return []
+
+  def reduce(self, env_ids: torch.Tensor | None = None) -> dict[str, float]:
+    return {}
 
   def reset(self, env_ids: torch.Tensor | None = None) -> dict[str, float]:
     return {}
