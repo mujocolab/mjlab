@@ -1,5 +1,6 @@
 """Tests specific to motion tracking tasks."""
 
+import math
 from unittest.mock import Mock
 
 import pytest
@@ -8,7 +9,12 @@ import torch
 from mjlab.asset_zoo.robots import G1_ACTION_SCALE
 from mjlab.envs.mdp.actions import JointPositionActionCfg
 from mjlab.tasks.registry import list_tasks, load_env_cfg
-from mjlab.tasks.tracking.mdp import MotionCommand, MotionCommandCfg
+from mjlab.tasks.tracking.mdp import (
+  MotionCommand,
+  MotionCommandCfg,
+  bad_motion_body_pos_z_only,
+  motion_relative_body_position_error_exp,
+)
 from mjlab.utils.lab_api.math import quat_apply, quat_from_euler_xyz, quat_mul
 
 
@@ -148,3 +154,34 @@ def test_g1_tracking_has_correct_action_scale(g1_tracking_task_ids: list[str]) -
     assert joint_pos_action.scale == G1_ACTION_SCALE, (
       f"Task {task_id} action scale mismatch, expected G1_ACTION_SCALE"
     )
+
+
+def _mock_tracking_env() -> Mock:
+  cmd = Mock()
+  cmd.cfg.body_names = ("pelvis", "left_ankle", "right_ankle")
+  cmd.body_pos_relative_w = torch.zeros(2, 3, 3)
+  cmd.robot_body_pos_w = torch.zeros(2, 3, 3)
+  cmd.robot_body_pos_w[0, 1, 2] = 1.0  # env 0's left ankle is 1 m off in z
+  env = Mock()
+  env.command_manager.get_term.return_value = cmd
+  return env
+
+
+def test_tracking_body_terms_select_named_bodies() -> None:
+  env = _mock_tracking_env()
+  done = bad_motion_body_pos_z_only(env, "motion", 0.25, ("left_ankle",))
+  assert done.tolist() == [True, False]
+  reward = motion_relative_body_position_error_exp(env, "motion", 1.0, ("left_ankle",))
+  torch.testing.assert_close(reward, torch.tensor([math.exp(-1.0), 1.0]))
+
+
+@pytest.mark.parametrize("body_names", [("left_ankel",), ()])
+def test_tracking_body_terms_reject_unknown_or_empty_names(
+  body_names: tuple[str, ...],
+) -> None:
+  """A typo or an unset per-robot list used to disable the term silently."""
+  env = _mock_tracking_env()
+  with pytest.raises(ValueError, match="non-empty subset"):
+    bad_motion_body_pos_z_only(env, "motion", 0.25, body_names)
+  with pytest.raises(ValueError, match="non-empty subset"):
+    motion_relative_body_position_error_exp(env, "motion", 1.0, body_names)
