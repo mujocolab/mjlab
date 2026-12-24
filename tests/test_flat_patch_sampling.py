@@ -83,8 +83,9 @@ def test_zero_patch_radius(rng: np.random.Generator):
   )
   # All 16 pixels are valid, so the draw covers the grid exactly.
   assert len(np.unique(patches[:, :2], axis=0)) == 16
-  np.testing.assert_allclose(np.unique(patches[:, 0]), [0.0, 0.1, 0.2, 0.3])
-  np.testing.assert_allclose(np.unique(patches[:, 1]), [0.0, 0.1, 0.2, 0.3])
+  # The first and last pixels sit on the edges of the 0.4 m heightfield.
+  np.testing.assert_allclose(np.unique(patches[:, 0]), np.linspace(0.0, 0.4, 4))
+  np.testing.assert_allclose(np.unique(patches[:, 1]), np.linspace(0.0, 0.4, 4))
 
 
 def test_patches_respect_edge_margin(rng: np.random.Generator):
