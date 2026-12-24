@@ -40,6 +40,11 @@ def find_flat_patches_from_heightfield(
     Array of shape (num_patches, 3) with (x, y, z) positions in sub-terrain
     local frame.
   """
+  # A MuJoCo hfield puts its first and last samples on the edges of the
+  # sub-terrain, so the samples are size / (n - 1) apart, not horizontal_scale.
+  size_x = heights.shape[1] * horizontal_scale
+  size_y = heights.shape[0] * horizontal_scale
+
   # Optionally upsample to a finer grid for higher-precision boundary detection.
   if cfg.grid_resolution is not None and cfg.grid_resolution < horizontal_scale:
     zoom_factor = horizontal_scale / cfg.grid_resolution
@@ -77,8 +82,8 @@ def find_flat_patches_from_heightfield(
   # Apply spatial range constraints.
   # MuJoCo hfield convention: columns map to the x-axis, rows map to the
   # y-axis (see engine_ray.c vertex: {dx*c - size[0], dy*r - size[1], ...}).
-  x_coords = np.arange(num_cols) * horizontal_scale
-  y_coords = np.arange(num_rows) * horizontal_scale
+  x_coords = np.linspace(0.0, size_x, num_cols)
+  y_coords = np.linspace(0.0, size_y, num_rows)
 
   x_valid = (x_coords >= cfg.x_range[0]) & (x_coords <= cfg.x_range[1])
   y_valid = (y_coords >= cfg.y_range[0]) & (y_coords <= cfg.y_range[1])
@@ -104,8 +109,8 @@ def find_flat_patches_from_heightfield(
   chosen = rng.choice(len(valid_indices), size=cfg.num_patches, replace=replace)
   selected = valid_indices[chosen]
 
-  x = selected[:, 1] * horizontal_scale
-  y = selected[:, 0] * horizontal_scale
+  x = x_coords[selected[:, 1]]
+  y = y_coords[selected[:, 0]]
   z = heights[selected[:, 0], selected[:, 1]] + z_offset
 
   return np.stack([x, y, z], axis=-1)

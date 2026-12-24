@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from mjlab.terrains.config import ALL_TERRAIN_PRESETS
+from mjlab.terrains.heightfield_terrains import HfPyramidSlopedTerrainCfg
 from mjlab.terrains.primitive_terrains import (
   _MIN_BORDER_HEIGHT,
   BoxInvertedPyramidStairsTerrainCfg,
@@ -208,3 +209,33 @@ def test_heightfield_rows_run_along_y(preset_name):
   assert out.flat_patches is not None
   x, y = out.flat_patches["init"][:, 0], out.flat_patches["init"][:, 1]
   assert np.all((x >= 0) & (x <= size[0]) & (y >= 0) & (y <= size[1]))
+
+
+def test_flat_patch_heights_match_hfield_surface():
+  """A patch must be placed where its height was read. MuJoCo spreads the n
+  samples of an hfield over the whole sub-terrain, size / (n - 1) apart."""
+  patch_cfg = FlatPatchSamplingCfg(
+    num_patches=100,
+    patch_radius=0.0,
+    max_height_diff=1e6,
+    x_range=(0.5, 7.5),
+    y_range=(0.5, 7.5),
+  )
+  cfg = HfPyramidSlopedTerrainCfg(
+    size=(8.0, 8.0), slope_range=(1.0, 1.0), flat_patch_sampling={"init": patch_cfg}
+  )
+  spec = mujoco.MjSpec()
+  spec.worldbody.add_body(name="terrain")
+  out = cfg.function(difficulty=1.0, spec=spec, rng=np.random.default_rng(0))
+  model = spec.compile()
+  data = mujoco.MjData(model)
+  mujoco.mj_forward(model, data)
+
+  assert out.flat_patches is not None
+  geomid = np.zeros(1, dtype=np.int32)
+  for x, y, z in out.flat_patches["init"]:
+    origin = np.array([x, y, 10.0])
+    dist = mujoco.mj_ray(
+      model, data, origin, np.array([0.0, 0.0, -1.0]), None, True, -1, geomid
+    )
+    assert 10.0 - dist == pytest.approx(z, abs=1e-4)

@@ -107,6 +107,9 @@ Changed
 Fixed
 ^^^^^
 
+- Flat patches of heightfield terrains are now placed where their height was read.
+  They were up to one ``horizontal_scale`` off at the far edge of a sub-terrain,
+  because the ``n`` samples of an hfield are ``size / (n - 1)`` apart.
 - Joint actions now respect ``BaseActionCfg.preserve_order``.
 - Actions now only select targets driven by an actuator of their transmission type.
 - ``project_points()`` now keeps the leading dimension for a batch of one and
