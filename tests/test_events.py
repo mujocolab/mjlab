@@ -870,6 +870,35 @@ def test_apply_body_impulse_initial_cooldown(device):
   assert not impulse._active.any()
 
 
+@pytest.mark.parametrize(
+  ("duration_steps", "cooldown_steps"), [(5, 5), (10, 5), (10, 10), (100, 50)]
+)
+def test_apply_body_impulse_timing(device, duration_steps, cooldown_steps):
+  """Impulses and cooldowns last exactly the configured number of steps."""
+  duration_s = (duration_steps * 0.02,) * 2
+  cooldown_s = (cooldown_steps * 0.02,) * 2
+  env, _, asset_cfg, impulse = _make_impulse_env(
+    device, num_envs=1, cooldown_s=cooldown_s
+  )
+
+  active = []
+  for _ in range(2 * (duration_steps + cooldown_steps)):
+    impulse(
+      env,
+      None,
+      force_range=(10.0, 10.0),
+      torque_range=(0.0, 0.0),
+      duration_s=duration_s,
+      cooldown_s=cooldown_s,
+      asset_cfg=asset_cfg,
+    )
+    active.append(impulse._active.item())
+
+  # The first call already comes one step into the initial cooldown.
+  cycle = [False] * cooldown_steps + [True] * duration_steps
+  assert active == (cycle * 3)[1 : len(active) + 1]
+
+
 # ===========================================================================
 # Section 5: Recomputation vs a recompiled MjSpec
 # ===========================================================================

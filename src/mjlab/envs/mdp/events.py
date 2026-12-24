@@ -493,12 +493,17 @@ class apply_body_impulse:
     """
     del env, env_ids, asset_cfg, cooldown_s  # Unused at call time.
     dt = self._step_dt
+    # Repeated float32 subtraction leaves a residual, so a timer that should be zero
+    # can be slightly positive.
+    tolerance = 1e-2 * dt
 
-    # Decrement timers for active envs.
+    # Decrement timers. This comes before cooldowns are resampled below, so that a new
+    # cooldown does not lose its first step.
     self._time_remaining[self._active] -= dt
+    self._interval_time_left -= dt
 
     # Clear expired impulses and resample their interval timers.
-    expired = self._active & (self._time_remaining <= 0)
+    expired = self._active & (self._time_remaining <= tolerance)
     if expired.any():
       expired_ids = expired.nonzero(as_tuple=False).squeeze(-1)
       zeros = torch.zeros((len(expired_ids), self._num_bodies, 3), device=self._device)
@@ -509,11 +514,8 @@ class apply_body_impulse:
       self._time_remaining[expired_ids] = 0.0
       self._interval_time_left[expired_ids] = self._sample_cooldown(len(expired_ids))
 
-    # Decrement interval timers.
-    self._interval_time_left -= dt
-
     # Trigger new impulses for eligible envs.
-    eligible = (~self._active) & (self._interval_time_left <= 0)
+    eligible = (~self._active) & (self._interval_time_left <= tolerance)
     if not eligible.any():
       return
 
