@@ -16,11 +16,22 @@ if TYPE_CHECKING:
 def _get_body_indexes(
   command: MotionCommand, body_names: tuple[str, ...] | None
 ) -> list[int]:
-  return [
-    i
-    for i, name in enumerate(command.cfg.body_names)
-    if (body_names is None) or (name in body_names)
-  ]
+  """Indices into ``command.cfg.body_names`` of the selected bodies, or all if None.
+
+  Raises:
+    ValueError: If ``body_names`` is empty or names a body the command does not
+      track. An empty selection would make terminations never fire and rewards
+      average over nothing.
+  """
+  if body_names is None:
+    return list(range(len(command.cfg.body_names)))
+  missing = [name for name in body_names if name not in command.cfg.body_names]
+  if missing or not body_names:
+    raise ValueError(
+      f"Body names {tuple(body_names)} must be a non-empty subset of the bodies "
+      f"tracked by the command: {tuple(command.cfg.body_names)}."
+    )
+  return [i for i, name in enumerate(command.cfg.body_names) if name in body_names]
 
 
 def motion_global_anchor_position_error_exp(

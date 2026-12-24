@@ -107,6 +107,10 @@ Changed
 Fixed
 ^^^^^
 
+- Tracking rewards and terminations that take ``body_names`` now raise on an empty
+  list or a body the motion command doesn't track. Before, a typo or an unset
+  per-robot list left ``bad_motion_body_pos`` never firing and made the body
+  rewards average over no bodies.
 - Joint actions now respect ``BaseActionCfg.preserve_order``.
 - Actions now only select targets driven by an actuator of their transmission type.
 - ``project_points()`` now keeps the leading dimension for a batch of one and
