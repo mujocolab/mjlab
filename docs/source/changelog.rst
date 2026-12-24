@@ -171,6 +171,9 @@ Fixed
   ``asset_cfg.preserve_order=True``.
 - ``apply_body_impulse`` now applies ``body_point_offset`` in the body frame, as
   documented, instead of the body's principal inertia frame.
+- ``apply_body_impulse`` now holds each impulse and cooldown for the configured time.
+  Rounding could hold an impulse for one extra step, e.g. 11 steps instead of 10 for
+  0.2 s at 50 Hz, and the cooldown after an impulse could be one step short.
 - ``play --no-terminations`` no longer raises for tasks that use
   ``termination_curriculum`` :issue:`1272`.
 - ``NoiseModelWithAdditiveBias`` no longer crashes on the first reset when
