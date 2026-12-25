@@ -62,7 +62,7 @@ Training and playback
 
 .. code-block:: bash
 
-    uv run train Mjlab-Velocity-Flat-Unitree-G1 --num-envs 4096
+    uv run train Mjlab-Velocity-Flat-Unitree-G1 --env.scene.num-envs 4096
 
 The task name is the first positional argument. The entire configuration
 hierarchy (environment, scene, rewards, PPO hyperparameters, etc.) is
@@ -73,7 +73,7 @@ be overridden from the command line using dot-separated paths:
 .. code-block:: bash
 
     uv run train Mjlab-Velocity-Flat-Unitree-G1 \
-        --num-envs 4096 \
+        --env.scene.num-envs 4096 \
         --agent.max-iterations 10000 \
         --agent.algorithm.learning-rate 3e-4 \
         --env.decimation 2
@@ -81,7 +81,8 @@ be overridden from the command line using dot-separated paths:
 .. important::
 
    - **Hyphens, not underscores**: Python field names use underscores
-     (``num_envs``), but CLI flags use POSIX-style hyphens (``--num-envs``).
+     (``env.scene.num_envs``), but CLI flags use hyphens
+     (``--env.scene.num-envs``).
    - **Explicit booleans**: boolean flags require an explicit ``True`` or
      ``False`` value (e.g., ``--agent.resume True``, not ``--agent.resume``).
      This is intentional for compatibility with W&B sweep configs.
@@ -96,9 +97,9 @@ To discover available flags, use ``--help`` and pipe through ``grep``:
     # Search for a specific field.
     uv run train Mjlab-Velocity-Flat-Unitree-G1 --help | grep learning-rate
 
-Some commonly used top-level flags:
+Some commonly used ``train`` flags:
 
-``--num-envs``
+``--env.scene.num-envs``
     Number of parallel simulation environments.
 
 ``--gpu-ids``
@@ -238,7 +239,7 @@ config to disable uploads while keeping metric logging.
 .. code-block:: bash
 
     uv run train Mjlab-Velocity-Flat-Unitree-G1 \
-        --num-envs 4096 \
+        --env.scene.num-envs 4096 \
         --agent.resume True
 
 The runner searches for the most recent run directory under
@@ -256,7 +257,7 @@ To resume from a W&B run:
 .. code-block:: bash
 
     uv run train Mjlab-Velocity-Flat-Unitree-G1 \
-        --num-envs 4096 \
+        --env.scene.num-envs 4096 \
         --agent.resume True \
         --wandb-run-path your-entity/mjlab/run-id
 
