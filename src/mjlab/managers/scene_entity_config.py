@@ -148,6 +148,8 @@ class SceneEntityCfg:
     2. Only names provided: Computes IDs (optimizes to slice(None) if all selected)
     3. Only IDs provided: Computes names
 
+    Resolving again gives the same result, so terms can share a configuration.
+
     Args:
       scene: The scene containing the entity to resolve against.
 
@@ -188,9 +190,7 @@ class SceneEntityCfg:
     # Handle three resolution cases.
     if names is not None and isinstance(ids, list):
       setattr(self, config.names_attr, names)
-      self._validate_consistency(
-        names, ids, entity_all_names, find_method, config.kind_label
-      )
+      self._validate_consistency(names, ids, entity_all_names, config.kind_label)
     elif names is not None:
       self._resolve_names_to_ids(
         names,
@@ -218,7 +218,6 @@ class SceneEntityCfg:
     names: list[str],
     ids: list[int],
     entity_all_names: list[str],
-    find_method,
     kind_label: str,
   ) -> None:
     """Validate that provided names and IDs are consistent.
@@ -226,14 +225,13 @@ class SceneEntityCfg:
     Raises:
       ValueError: If names and IDs don't match.
     """
-    found_ids, _ = find_method(names, preserve_order=self.preserve_order)
+    # Compare literally: names from an earlier resolve are not patterns.
     computed_names = [entity_all_names[i] for i in ids]
 
-    if found_ids != ids or computed_names != names:
+    if computed_names != names:
       raise ValueError(
         f"Inconsistent {kind_label} names and indices. "
-        f"Names {names} resolved to indices {found_ids}, "
-        f"but indices {ids} (mapping to names {computed_names}) were provided."
+        f"Names {names} were provided, but indices {ids} map to names {computed_names}."
       )
 
   def _resolve_names_to_ids(
@@ -246,6 +244,12 @@ class SceneEntityCfg:
     ids_attr: str,
   ) -> None:
     """Resolve names to IDs, optimizing to slice(None) when all are selected."""
+    # Names from an earlier resolve that selected everything are not patterns.
+    if names == list(entity_all_names):
+      setattr(self, names_attr, names)
+      setattr(self, ids_attr, slice(None))
+      return
+
     found_ids, found_names = find_method(names, preserve_order=self.preserve_order)
 
     # Keep names and IDs in the same order.
