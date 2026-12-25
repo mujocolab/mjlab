@@ -129,6 +129,8 @@ Fixed
   with spatial tendons now recomputes tendon rest lengths and inverse weights, and
   randomizing ``site_pos`` or ``site_quat`` with site transmission actuators now
   recomputes ``actuator_acc0``.
+- In play mode, the Go1 and G1 rough terrain velocity tasks now place the robot
+  on the newly sampled terrain tile at each reset.
 - ``Simulation`` no longer raises ``nconmax overflow`` when an entity penetrates the
   scene at its spec pose. ``play Mjlab-Velocity-Rough-Unitree-G1`` failed this way on
   some random terrains. Contribution by @VihaanAgarwal.

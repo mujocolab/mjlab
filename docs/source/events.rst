@@ -167,6 +167,9 @@ The functions below are available in ``mjlab.envs.mdp.events``.
    * - ``randomize_terrain``
      - Assigns each environment to a random sub-terrain row and column,
        ignoring the curriculum. Useful for evaluation or play mode.
+       Reset terms run in dictionary order. Place ``randomize_terrain``
+       before ``reset_root_state_uniform`` or any other reset term that
+       reads ``env.scene.env_origins``.
 
 
 Writing custom event terms

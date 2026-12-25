@@ -169,11 +169,11 @@ def unitree_g1_rough_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     cfg.events.pop("push_robot", None)
     cfg.terminations.pop("out_of_terrain_bounds", None)
     cfg.curriculum = {}
-    cfg.events["randomize_terrain"] = EventTermCfg(
-      func=envs_mdp.randomize_terrain,
-      mode="reset",
-      params={},
-    )
+    # Choose the terrain origin before reset_base places the robot.
+    cfg.events = {
+      "randomize_terrain": EventTermCfg(func=envs_mdp.randomize_terrain, mode="reset"),
+      **cfg.events,
+    }
 
     if cfg.scene.terrain is not None:
       if cfg.scene.terrain.terrain_generator is not None:
