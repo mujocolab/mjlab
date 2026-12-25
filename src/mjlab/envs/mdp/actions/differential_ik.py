@@ -133,11 +133,6 @@ class DifferentialIKAction(ActionTerm):
     self._desired_quat = torch.zeros(self.num_envs, 4, device=self.device)
     self._desired_quat[:, 0] = 1.0
 
-    # Joint-limit buffers.
-    limits = self._entity.data.soft_joint_pos_limits
-    self._joint_lower = limits[:, self._joint_ids, 0]
-    self._joint_upper = limits[:, self._joint_ids, 1]
-
     # Posture regularization target.
     q_target = self._entity.data.default_joint_pos[:, self._joint_ids].clone()
     if cfg.posture_target is not None:
@@ -227,9 +222,8 @@ class DifferentialIKAction(ActionTerm):
 
     # Joint-limit penalty (diagonal contribution).
     q = self._entity.data.joint_pos[:, self._joint_ids]
-    r_limit = (self._joint_upper - q).clamp(max=0) + (self._joint_lower - q).clamp(
-      min=0
-    )
+    limits = self._entity.data.soft_joint_pos_limits[:, self._joint_ids]
+    r_limit = (limits[..., 1] - q).clamp(max=0) + (limits[..., 0] - q).clamp(min=0)
     violated = (r_limit != 0).float()
     wl2 = w_lim * w_lim
     JTJ.diagonal(dim1=-2, dim2=-1).add_(wl2 * violated)

@@ -107,6 +107,9 @@ Changed
 Fixed
 ^^^^^
 
+- Fixed ``DifferentialIKAction`` ignoring joint limits changed after it is built,
+  such as by ``dr.joint_limits``. ``joint_limit_weight`` now avoids the current
+  limits instead of the ones read at initialization.
 - Joint actions now respect ``BaseActionCfg.preserve_order``.
 - Actions now only select targets driven by an actuator of their transmission type.
 - ``project_points()`` now keeps the leading dimension for a batch of one and
