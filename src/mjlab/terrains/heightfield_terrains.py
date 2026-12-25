@@ -35,6 +35,25 @@ _MIN_HFIELD_HEIGHT = 1e-3
 # terrain stays gently tinted instead of stretching into rainbow noise.
 _COLOR_SCALE = 0.75
 
+# Half side of the square around the patch center that robots are reset into.
+_SPAWN_HALF_EXTENT = 0.5
+
+
+def _center_height(heights: np.ndarray, cell_size: float) -> float:
+  """Highest point of ``heights`` within ``_SPAWN_HALF_EXTENT`` of the center.
+
+  Used as the spawn height of terrains with no flat platform, so that a robot placed
+  near the center starts on the surface instead of inside it or far above it.
+  """
+  reach = max(int(np.ceil(_SPAWN_HALF_EXTENT / cell_size)), 1)
+  window = []
+  for n in heights.shape:
+    center = (n - 1) / 2
+    lo = max(int(np.floor(center)) - reach, 0)
+    hi = min(int(np.ceil(center)) + reach, n - 1)
+    window.append(slice(lo, hi + 1))
+  return float(heights[window[0], window[1]].max())
+
 
 def color_by_height(
   spec: mujoco.MjSpec,
@@ -669,7 +688,7 @@ class HfWaveTerrainCfg(SubTerrainCfg):
       material=material_name,
     )
 
-    spawn_height = 0.0
+    spawn_height = _center_height(physical_heights, self.horizontal_scale)
     origin = np.array([self.size[0] / 2, self.size[1] / 2, spawn_height])
 
     flat_patches = _compute_flat_patches(
@@ -976,7 +995,7 @@ class HfPerlinNoiseTerrainCfg(SubTerrainCfg):
       material=material_name,
     )
 
-    spawn_height = max_physical_height
+    spawn_height = _center_height(physical_heights, grid_spacing)
     origin = np.array([self.size[0] / 2, self.size[1] / 2, spawn_height])
 
     # For flat patches, we pass the absolute physical heights.
