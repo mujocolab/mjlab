@@ -163,6 +163,14 @@ def test_rough_velocity_play_has_curriculum_disabled() -> None:
     )
 
 
+@pytest.mark.parametrize("robot", ["G1", "Go1"])
+def test_rough_velocity_play_randomizes_terrain_before_base_reset(robot: str) -> None:
+  """The base must spawn at the terrain origin chosen for this reset."""
+  cfg = load_env_cfg(f"Mjlab-Velocity-Rough-Unitree-{robot}", play=True)
+  reset_terms = [name for name, term in cfg.events.items() if term.mode == "reset"]
+  assert reset_terms.index("randomize_terrain") < reset_terms.index("reset_base")
+
+
 def test_g1_velocity_has_correct_action_scale(g1_velocity_task_ids: list[str]) -> None:
   """G1 velocity tasks should use G1_ACTION_SCALE."""
   for task_id in g1_velocity_task_ids:
