@@ -107,6 +107,8 @@ Changed
 Fixed
 ^^^^^
 
+- The RSL-RL and cartpole training examples now use ``--env.scene.num-envs``
+  to set the number of parallel environments.
 - Joint actions now respect ``BaseActionCfg.preserve_order``.
 - Actions now only select targets driven by an actuator of their transmission type.
 - ``project_points()`` now keeps the leading dimension for a batch of one and

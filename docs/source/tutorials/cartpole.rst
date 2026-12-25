@@ -349,7 +349,7 @@ scene holds the entity, and the config holds everything else:
 ``decimation=5`` means the physics runs five substeps per policy step,
 giving a 20 Hz control frequency. ``disableflags=("contact",)`` skips
 contact computation since cartpole has no collisions. ``num_envs=1`` is
-the default; override it from the CLI with ``--num-envs``.
+the default. To override it during training, use ``--env.scene.num-envs``.
 
 
 Registration and training
@@ -397,7 +397,7 @@ Config fields can be overridden from the CLI:
 .. code-block:: bash
 
     uv run train Mjlab-Cartpole-Swingup \
-        --num-envs 8192 \
+        --env.scene.num-envs 8192 \
         --agent.algorithm.learning-rate 3e-4 \
         --agent.algorithm.entropy-coef 0.005
 
