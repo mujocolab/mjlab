@@ -262,6 +262,29 @@ def test_joint_limits_respected(device):
   assert total_violation < 0.01, f"Joint limit violation too large: {total_violation}"
 
 
+def test_joint_limits_follow_randomization(device):
+  """Limits randomized after the action is built (dr.joint_limits) are avoided."""
+  entity, sim = _make_entity(device)
+  env = _make_env(entity, sim, device)
+  action: DifferentialIKAction = DifferentialIKActionCfg(
+    entity_name="robot",
+    actuator_names=("joint.*",),
+    frame_name="ee",
+    orientation_weight=0.0,
+    use_relative_mode=False,
+    joint_limit_weight=10.0,
+  ).build(env)
+
+  sim.expand_model_fields(("jnt_range",))
+  sim.model.jnt_range[:] = torch.tensor([-0.01, 0.01], device=device)
+  entity.write_joint_position_to_sim(torch.full((NUM_ENVS, 3), 0.03, device=device))
+  sim.forward()
+  action.process_actions(action._get_frame_pose()[0].clone())
+
+  # Every joint is 0.02 rad over its new upper limit and must be pushed back.
+  assert torch.all(action.compute_dq() < -0.01)
+
+
 def _quat_conjugate(q: torch.Tensor) -> torch.Tensor:
   return torch.cat([q[..., :1], -q[..., 1:]], dim=-1)
 
