@@ -217,6 +217,11 @@ Fixed
 - ``distribution="gaussian"`` domain randomization now draws an independent value per
   environment. ``sample_gaussian`` ignored its ``size`` argument when ``mean``/``std``
   were tensors, so every environment received the same sample :issue:`1168`.
+- ``HfWaveTerrainCfg`` and ``HfPerlinNoiseTerrainCfg`` now put their spawn origin on
+  the surface around the patch center. The wave origin stayed at ``z = 0`` under a
+  crest, up to the full ``amplitude`` below the ground the robot is reset onto, and
+  the Perlin origin sat at the highest point of the whole patch, so robots dropped
+  from up to ``height_range`` above the ground.
 - ``FlatPatchSamplingCfg(patch_radius=0)`` no longer collapses every patch to the
   sub-terrain center. The edge-exclusion mask sliced ``arr[-0:]``, which is
   ``arr[0:]``, so it cleared the entire valid mask :issue:`1171`.

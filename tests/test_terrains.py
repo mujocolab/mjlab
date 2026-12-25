@@ -208,3 +208,30 @@ def test_heightfield_rows_run_along_y(preset_name):
   assert out.flat_patches is not None
   x, y = out.flat_patches["init"][:, 0], out.flat_patches["init"][:, 1]
   assert np.all((x >= 0) & (x <= size[0]) & (y >= 0) & (y <= size[1]))
+
+
+@pytest.mark.parametrize("preset_name", ["wave_terrain", "perlin_noise"])
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_heightfield_origin_sits_on_the_surface(preset_name, seed):
+  """Robots are reset around the origin, so it must be neither under the surface
+  there nor far above it."""
+  cfg = ALL_TERRAIN_PRESETS[preset_name](size=(8.0, 8.0))
+  spec = mujoco.MjSpec()
+  spec.worldbody.add_body(name="terrain")
+  out = cfg.function(difficulty=1.0, spec=spec, rng=np.random.default_rng(seed))
+  model = spec.compile()
+  data = mujoco.MjData(model)
+  mujoco.mj_forward(model, data)
+
+  # Cast rays straight down over the 1 m square that resets sample from.
+  geomid = np.zeros(1, dtype=np.int32)
+  down = np.array([0.0, 0.0, -1.0])
+  surface = []
+  for dx in np.linspace(-0.5, 0.5, 11):
+    for dy in np.linspace(-0.5, 0.5, 11):
+      start = np.array([out.origin[0] + dx, out.origin[1] + dy, 10.0])
+      dist = mujoco.mj_ray(model, data, start, down, None, True, -1, geomid)
+      surface.append(10.0 - dist)
+
+  gap = out.origin[2] - max(surface)
+  assert -1e-6 <= gap < 0.15
