@@ -109,10 +109,10 @@ class posture:
     assert default_joint_pos is not None
     self.default_joint_pos = default_joint_pos
 
-    asset_cfg = cfg.params["asset_cfg"]
-    _, joint_names = asset.find_joints(
-      asset_cfg.joint_names, preserve_order=asset_cfg.preserve_order
-    )
+    # Resolved names follow joint_ids. None means every joint.
+    joint_names = cfg.params["asset_cfg"].joint_names
+    if joint_names is None:
+      joint_names = asset.joint_names
 
     _, _, std = resolve_matching_names_values(
       data=cfg.params["std"],
@@ -137,9 +137,10 @@ class electrical_power_cost:
   def __init__(self, cfg: RewardTermCfg, env: ManagerBasedRlEnv):
     asset: Entity = env.scene[cfg.params["asset_cfg"].name]
 
-    joint_ids, _ = asset.find_joints(
-      cfg.params["asset_cfg"].joint_names,
-    )
+    joint_names = cfg.params["asset_cfg"].joint_names
+    if joint_names is None:
+      joint_names = asset.joint_names
+    joint_ids, _ = asset.find_joints(joint_names)
     self._joint_ids = torch.tensor(joint_ids, device=env.device, dtype=torch.long)
 
   def __call__(self, env: ManagerBasedRlEnv, asset_cfg: SceneEntityCfg) -> torch.Tensor:

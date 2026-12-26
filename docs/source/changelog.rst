@@ -168,7 +168,9 @@ Fixed
   clips reduced to two frames by cropping or resampling.
 - Preserve mesh convex hull vertex limits when merging non-first mesh variants.
 - ``posture`` and ``variable_posture`` now pair each joint with its own ``std`` when
-  ``asset_cfg.preserve_order=True``.
+  ``asset_cfg.preserve_order=True`` or ``asset_cfg.joint_ids`` is out of order.
+- ``posture``, ``variable_posture`` and ``electrical_power_cost`` now use every joint
+  when ``asset_cfg`` selects none, instead of raising a ``TypeError``.
 - ``apply_body_impulse`` now applies ``body_point_offset`` in the body frame, as
   documented, instead of the body's principal inertia frame.
 - ``play --no-terminations`` no longer raises for tasks that use

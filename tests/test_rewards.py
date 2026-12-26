@@ -1,5 +1,6 @@
 """Tests for reward manager functionality."""
 
+from typing import Any
 from unittest.mock import Mock
 
 import mujoco
@@ -13,6 +14,7 @@ from mjlab.envs.mdp.rewards import electrical_power_cost, joint_torques_l2, post
 from mjlab.managers.reward_manager import RewardManager, RewardTermCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
 from mjlab.sim.sim import Simulation, SimulationCfg
+from mjlab.tasks.velocity.mdp.rewards import variable_posture
 
 PARTIALLY_ACTUATED_ROBOT_XML = """
 <mujoco>
@@ -230,8 +232,7 @@ def test_electrical_power_cost_partially_actuated(device):
   assert torch.allclose(power_cost, expected)
 
 
-def test_posture_std_follows_asset_cfg_joint_order(device):
-  """posture divides each joint's error by its own std, in asset_cfg's order."""
+def _make_robot_env(device):
   entity = Entity(
     EntityCfg(spec_fn=lambda: mujoco.MjSpec.from_string(PARTIALLY_ACTUATED_ROBOT_XML))
   )
@@ -241,22 +242,61 @@ def test_posture_std_follows_asset_cfg_joint_order(device):
   env = Mock()
   env.device = device
   env.scene = {"robot": entity}
+  env.command_manager.get_command.return_value = torch.zeros(1, 3, device=device)
+  return env, entity, sim
 
-  asset_cfg = SceneEntityCfg(
-    "robot", joint_names=("passive_joint", "actuated_joint1"), preserve_order=True
-  )
-  asset_cfg.resolve(env.scene)  # ty: ignore[invalid-argument-type]
-  std = {"actuated_joint1": 0.1, "passive_joint": 10.0}
+
+def test_electrical_power_cost_without_joint_names(device):
+  """electrical_power_cost sums over every joint when asset_cfg names none."""
+  env, _, sim = _make_robot_env(device)
+  asset_cfg = SceneEntityCfg("robot")
   cfg = RewardTermCfg(
-    func=posture, weight=1.0, params={"asset_cfg": asset_cfg, "std": std}
+    func=electrical_power_cost, weight=1.0, params={"asset_cfg": asset_cfg}
   )
+  reward = electrical_power_cost(cfg, env)
+  sim.data.qfrc_actuator[:] = torch.tensor([[2.0, 3.0, -1.0]], device=device)
+  sim.data.qvel[:] = torch.tensor([[1.0, 2.0, 1.0]], device=device)
+  assert reward(env, asset_cfg).item() == pytest.approx(2.0 * 1.0 + 3.0 * 2.0)
+
+
+@pytest.mark.parametrize(
+  "asset_cfg, squared_errors",
+  [
+    (
+      SceneEntityCfg(
+        "robot", joint_names=("passive_joint", "actuated_joint1"), preserve_order=True
+      ),
+      (2.5e-5, 9.0),
+    ),
+    (SceneEntityCfg("robot", joint_ids=[1, 0]), (2.5e-5, 9.0)),
+    (SceneEntityCfg("robot"), (9.0, 2.5e-5, 0.0)),
+  ],
+  ids=["names", "ids", "all"],
+)
+def test_posture_std_follows_asset_cfg_joint_order(device, asset_cfg, squared_errors):
+  """The posture terms divide each selected joint's error by its own std."""
+  env, entity, _ = _make_robot_env(device)
+  asset_cfg.resolve(env.scene)
   entity.write_joint_state_to_sim(
     torch.tensor([[0.3, 0.05, 0.0]], device=device), torch.zeros(1, 3, device=device)
   )
-  reward = posture(cfg, env)(env, std, asset_cfg)
   # (0.05 / 10)^2 for passive_joint and (0.3 / 0.1)^2 for actuated_joint1.
-  expected = torch.exp(torch.tensor([-(2.5e-5 + 9.0) / 2], device=device))
-  assert torch.allclose(reward, expected)
+  std = {"actuated.*": 0.1, "passive_joint": 10.0}
+  expected = torch.exp(-torch.tensor([squared_errors], device=device).mean(dim=1))
+
+  params: dict[str, Any] = {"asset_cfg": asset_cfg, "std": std}
+  cfg = RewardTermCfg(func=posture, weight=1.0, params=params)
+  assert torch.allclose(posture(cfg, env)(env, **params), expected)
+
+  params = {
+    "asset_cfg": asset_cfg,
+    "std_standing": std,
+    "std_walking": std,
+    "std_running": std,
+    "command_name": "twist",
+  }
+  cfg = RewardTermCfg(func=variable_posture, weight=1.0, params=params)
+  assert torch.allclose(variable_posture(cfg, env)(env, **params), expected)
 
 
 def test_reward_manager_handles_nan_values(mock_env):

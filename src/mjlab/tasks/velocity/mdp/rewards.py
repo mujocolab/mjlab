@@ -408,10 +408,10 @@ class variable_posture:
     assert default_joint_pos is not None
     self.default_joint_pos = default_joint_pos
 
-    asset_cfg = cfg.params["asset_cfg"]
-    _, joint_names = asset.find_joints(
-      asset_cfg.joint_names, preserve_order=asset_cfg.preserve_order
-    )
+    # Resolved names follow joint_ids. None means every joint.
+    joint_names = cfg.params["asset_cfg"].joint_names
+    if joint_names is None:
+      joint_names = asset.joint_names
 
     _, _, std_standing = resolve_matching_names_values(
       data=cfg.params["std_standing"],
