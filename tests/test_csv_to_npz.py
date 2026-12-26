@@ -65,3 +65,35 @@ def test_motion_loader_two_frames_have_angular_velocities(
     state, reset = loader.get_next_state()
     torch.testing.assert_close(state[3], expected)
     assert reset == (frame == 1)
+
+
+def test_motion_loader_resamples_small_rotations_smoothly(tmp_path: Path) -> None:
+  """A constant, small angular speed must remain constant when upsampling."""
+  input_fps, output_fps, angular_speed = 30, 90, 0.01
+  rows = np.zeros((4, 8))
+  angles = angular_speed * np.arange(len(rows)) / input_fps
+  rows[:, 5] = np.sin(angles / 2)
+  rows[:, 6] = np.cos(angles / 2)
+  csv_path = tmp_path / "motion.csv"
+  np.savetxt(csv_path, rows, delimiter=",")
+
+  loader = MotionLoader(
+    motion_file=str(csv_path),
+    input_fps=input_fps,
+    output_fps=output_fps,
+    device="cpu",
+  )
+
+  assert loader.output_frames == 10
+  expected_angles = angular_speed * torch.arange(10) / output_fps
+  expected_rotations = torch.zeros(10, 4)
+  expected_rotations[:, 0] = torch.cos(expected_angles / 2)
+  expected_rotations[:, 3] = torch.sin(expected_angles / 2)
+  torch.testing.assert_close(
+    loader.motion_base_rots, expected_rotations, atol=1e-8, rtol=1e-5
+  )
+  expected_velocity = torch.zeros(10, 3)
+  expected_velocity[:, 2] = angular_speed
+  torch.testing.assert_close(
+    loader.motion_base_ang_vels, expected_velocity, atol=1e-5, rtol=1e-4
+  )

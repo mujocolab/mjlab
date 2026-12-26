@@ -154,6 +154,29 @@ def test_quat_slerp_shortest_path_preserves_inputs(device, sign):
   torch.testing.assert_close(result, torch.tensor(expected, device=device))
 
 
+@pytest.mark.parametrize(
+  ("dtype", "angle"), [(torch.float32, 5e-4), (torch.float64, 1e-8)]
+)
+@pytest.mark.parametrize("sign", [-1.0, 1.0])
+def test_quat_slerp_preserves_small_rotation(device, dtype, angle, sign):
+  """The quaternion dot product can round to one before the rotation vanishes."""
+  start = torch.tensor([1.0, 0.0, 0.0, 0.0], dtype=dtype, device=device)
+  end = sign * torch.tensor(
+    [math.cos(angle / 2), 0.0, 0.0, math.sin(angle / 2)], dtype=dtype, device=device
+  )
+  for fraction in (0.25, 0.5, 0.75):
+    expected = torch.tensor(
+      [math.cos(fraction * angle / 2), 0.0, 0.0, math.sin(fraction * angle / 2)],
+      dtype=dtype,
+      device=device,
+    )
+    torch.testing.assert_close(
+      quat_slerp(start, end, fraction), expected, atol=angle * 1e-6, rtol=1e-6
+    )
+  torch.testing.assert_close(quat_slerp(start, end, 0.0), start)
+  torch.testing.assert_close(quat_slerp(start, end, 1.0), end)
+
+
 def test_interpolate_poses_zero_steps_returns_just_endpoints(device):
   start = torch.eye(4, device=device, dtype=torch.float64)
   end = start.clone()

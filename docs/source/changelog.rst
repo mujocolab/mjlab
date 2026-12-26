@@ -107,6 +107,9 @@ Changed
 Fixed
 ^^^^^
 
+- Small nonzero rotations in ``quat_slerp`` now interpolate smoothly rather than
+  holding the start until the final frame, preserving angular velocities when
+  resampling tracking motions with ``csv_to_npz``.
 - Joint actions now respect ``BaseActionCfg.preserve_order``.
 - Actions now only select targets driven by an actuator of their transmission type.
 - ``project_points()`` now keeps the leading dimension for a batch of one and
