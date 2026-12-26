@@ -1,9 +1,12 @@
 """Unit tests for SceneEntityCfg resolution logic."""
 
+from copy import deepcopy
 from dataclasses import dataclass
 
+import mujoco
 import pytest
 
+from mjlab.entity import Entity, EntityCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
 
 
@@ -205,3 +208,38 @@ def test_names_preserve_user_order_when_preserving_order(fake_scene, field_names
   # User order preserved: c=2, a=0.
   assert getattr(cfg, ids_attr) == [2, 0]
   assert getattr(cfg, names_attr) == ["c", "a"]
+
+
+@pytest.mark.parametrize(
+  "cfg",
+  [
+    SceneEntityCfg("robot", joint_ids=[2, 0]),
+    SceneEntityCfg("robot", joint_names=(r"finger\[.*\]",)),
+    SceneEntityCfg("robot", geom_ids=[0, 1]),
+    SceneEntityCfg("robot", geom_names=(".*",)),
+  ],
+  ids=["unsorted ids", "names with brackets", "unnamed geoms", "all geoms"],
+)
+def test_resolve_twice_gives_same_result(cfg):
+  """Terms that share one config each resolve it."""
+  xml = """
+  <mujoco>
+    <worldbody>
+      <body name="hand">
+        <joint name="finger[0]"/>
+        <joint name="wrist"/>
+        <joint name="finger[1]"/>
+        <geom size="0.1"/>
+        <geom size="0.1"/>
+      </body>
+    </worldbody>
+  </mujoco>
+  """
+  entity = Entity(EntityCfg(spec_fn=lambda: mujoco.MjSpec.from_string(xml)))
+  scene = {"robot": entity}
+
+  cfg.resolve(scene)
+  resolved = deepcopy(cfg)
+  cfg.resolve(scene)
+
+  assert cfg == resolved
