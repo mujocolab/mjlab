@@ -111,6 +111,8 @@ Fixed
 - Actions now only select targets driven by an actuator of their transmission type.
 - ``project_points()`` now keeps the leading dimension for a batch of one and
   returns unbatched projections without an extra dimension.
+- ``create_rotation_matrix_from_view()`` now returns a valid camera rotation
+  when looking straight up or down.
 - YAM RGB and depth cube-lifting tasks now use separate experiment directories,
   ``yam_lift_cube_rgb`` and ``yam_lift_cube_depth``.
 - The RSL-RL wrapper no longer bootstraps through true terminations that

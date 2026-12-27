@@ -8,6 +8,7 @@ from conftest import get_test_device
 
 from mjlab.utils.lab_api.math import (
   apply_delta_pose,
+  create_rotation_matrix_from_view,
   euler_xyz_from_quat,
   interpolate_poses,
   matrix_from_quat,
@@ -117,6 +118,24 @@ def test_project_points_uses_intrinsics_for_each_batch(device):
   )
   expected = torch.tensor([[[3.0, 8.0, 2.0]], [[11.0, 6.0, 3.0]]], device=device)
   torch.testing.assert_close(project_points(points, intrinsics), expected)
+
+
+@pytest.mark.parametrize("up_axis", ["Y", "Z"])
+def test_camera_view_parallel_to_up_axis(device, up_axis):
+  """A camera directly above or below the target still needs a full rotation."""
+  right, y, z = torch.eye(3, device=device)
+  up = y if up_axis == "Y" else z
+  eyes = torch.stack((up, -up, up + 1e-7 * right, right))
+  targets = torch.zeros_like(eyes)
+
+  rotation = create_rotation_matrix_from_view(eyes, targets, up_axis, device)
+
+  identity = torch.eye(3, device=device).expand_as(rotation)
+  torch.testing.assert_close(rotation.mT @ rotation, identity)
+  torch.testing.assert_close(torch.linalg.det(rotation), torch.ones(4, device=device))
+  torch.testing.assert_close(rotation[:, :, 2], torch.nn.functional.normalize(eyes))
+  torch.testing.assert_close(rotation[:2, :, 1], right.expand(2, -1))
+  torch.testing.assert_close(rotation[-1, :, 1], up)
 
 
 def test_quat_conversions_roundtrip(device):
