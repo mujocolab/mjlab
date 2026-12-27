@@ -11,7 +11,11 @@ from typing import TYPE_CHECKING, Any, Sequence
 import torch
 from prettytable import PrettyTable
 
-from mjlab.managers.manager_base import ManagerBase, ManagerTermBase
+from mjlab.managers.manager_base import (
+  ManagerBase,
+  ManagerTermBase,
+  advance_fixed_timer,
+)
 
 if TYPE_CHECKING:
   import viser
@@ -54,6 +58,7 @@ class CommandTerm(ManagerTermBase):
     self._check_update_command_signature()
     self.metrics = dict()
     self.time_left = torch.zeros(self.num_envs, device=self.device)
+    self._timer_error = torch.zeros_like(self.time_left)
     self.command_counter = torch.zeros(
       self.num_envs, device=self.device, dtype=torch.long
     )
@@ -122,11 +127,17 @@ class CommandTerm(ManagerTermBase):
     dt requires env_ids=None.
     """
     self._update_metrics()
-    if env_ids is None:
+    if env_ids is not None:
+      assert not isinstance(dt, torch.Tensor)
+    lower, upper = self.cfg.resampling_time_range
+    if lower == upper:
+      ids = slice(None) if env_ids is None else env_ids
+      due = advance_fixed_timer(self.time_left, self._timer_error, dt, lower, ids)
+      resample_env_ids = due.nonzero().flatten() if env_ids is None else env_ids[due]
+    elif env_ids is None:
       self.time_left -= dt
       resample_env_ids = (self.time_left <= 0.0).nonzero().flatten()
     else:
-      assert not isinstance(dt, torch.Tensor)
       self.time_left[env_ids] -= dt
       resample_env_ids = env_ids[self.time_left[env_ids] <= 0.0]
     if len(resample_env_ids) > 0:
@@ -152,6 +163,7 @@ class CommandTerm(ManagerTermBase):
       self.time_left[env_ids] = self.time_left[env_ids].uniform_(
         *self.cfg.resampling_time_range
       )
+      self._timer_error[env_ids] = 0
       self._resample_command(env_ids)
       self.command_counter[env_ids] += 1
 
