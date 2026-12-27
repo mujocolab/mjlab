@@ -8,6 +8,10 @@ Upcoming version (not yet released)
 Added
 ^^^^^
 
+- Added ``SimulationCfg.deterministic`` for deterministic MuJoCo Warp stepping
+  (:issue:`1383`) and ``SimulationCfg.disable_overflow_warnings`` to silence
+  selected solver iteration warnings before graph capture (:issue:`1390`).
+
 - Added ``SimulationCfg.render_backend`` to render cameras and raycast sensors with
   OptiX (``"optix"``), and an ``optix`` extra that installs it (Python 3.12).
 - Added ``Entity.find_tendons_by_actuator_names()`` and

@@ -48,6 +48,8 @@ def test_simulation_config_is_piped(robot_xml, device):
 
   cfg = SimulationCfg(
     contact_sensor_maxmatch=128,
+    deterministic=True,
+    disable_overflow_warnings=("iterations", "ls_iterations"),
     broadphase="sap_tile",
     broadphase_filter=("plane", "aabb"),
     mujoco=MujocoCfg(
@@ -88,6 +90,10 @@ def test_simulation_config_is_piped(robot_xml, device):
 
   # SimulationCfg's warp-only settings should be applied to wp_model.opt.
   assert sim.wp_model.opt.contact_sensor_maxmatch == cfg.contact_sensor_maxmatch
+  assert sim.wp_model.opt.deterministic == mjwarp.DeterminismType.ALL
+  caps = mjwarp.OverflowType.ITERATIONS | mjwarp.OverflowType.LS_ITERATIONS
+  default_mask = mjwarp.put_model(model).opt.warn_overflow
+  assert sim.wp_model.opt.warn_overflow == default_mask & ~int(caps)
   assert sim.wp_model.opt.broadphase == mjwarp.BroadphaseType.SAP_TILE
   assert sim.wp_model.opt.broadphase_filter == (
     mjwarp.BroadphaseFilter.PLANE | mjwarp.BroadphaseFilter.AABB
@@ -101,6 +107,8 @@ def test_default_broadphase_keeps_put_model_heuristic(robot_xml, device):
 
   sim = Simulation(num_envs=1, cfg=SimulationCfg(), model=model, device=device)
 
+  assert sim.wp_model.opt.deterministic == heuristic_opt.deterministic
+  assert sim.wp_model.opt.warn_overflow == heuristic_opt.warn_overflow
   assert sim.wp_model.opt.broadphase == heuristic_opt.broadphase
   assert sim.wp_model.opt.broadphase_filter == heuristic_opt.broadphase_filter
 
