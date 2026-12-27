@@ -13,7 +13,11 @@ import torch
 from mujoco_warp import SetConstGroup
 from prettytable import PrettyTable
 
-from mjlab.managers.manager_base import ManagerBase, ManagerTermBaseCfg
+from mjlab.managers.manager_base import (
+  ManagerBase,
+  ManagerTermBaseCfg,
+  advance_fixed_timer,
+)
 
 if TYPE_CHECKING:
   from mjlab.envs import ManagerBasedRlEnv
@@ -276,6 +280,7 @@ class EventManager(ManagerBase):
             torch.rand(num_envs, device=self.device) * (upper - lower) + lower
           )
           self._interval_term_time_left[index][ids] = sampled_interval
+          self._interval_timer_error[index][ids] = 0
     return {}
 
   def apply(
@@ -310,20 +315,25 @@ class EventManager(ManagerBase):
       if mode == "interval":
         time_left = self._interval_term_time_left[index]
         assert dt is not None
-        time_left -= dt
+        assert term_cfg.interval_range_s is not None
+        lower, upper = term_cfg.interval_range_s
+        error = self._interval_timer_error[index]
+        if lower == upper:
+          due = advance_fixed_timer(time_left, error, dt, lower)
+        else:
+          time_left -= dt
+          due = time_left < 1e-6
         if term_cfg.is_global_time:
-          if time_left < 1e-6:
-            assert term_cfg.interval_range_s is not None
-            lower, upper = term_cfg.interval_range_s
+          if due:
+            error.zero_()
             sampled_interval = torch.rand(1) * (upper - lower) + lower
             self._interval_term_time_left[index][:] = sampled_interval
             term_cfg.func(self._env, None, **term_cfg.params)
             fired = True
         else:
-          valid_env_ids = (time_left < 1e-6).nonzero().flatten()
+          valid_env_ids = due.nonzero().flatten()
           if len(valid_env_ids) > 0:
-            assert term_cfg.interval_range_s is not None
-            lower, upper = term_cfg.interval_range_s
+            error[valid_env_ids] = 0
             sampled_time = (
               torch.rand(len(valid_env_ids), device=self.device) * (upper - lower)
               + lower
@@ -386,6 +396,7 @@ class EventManager(ManagerBase):
 
   def _prepare_terms(self) -> None:
     self._interval_term_time_left: list[torch.Tensor] = list()
+    self._interval_timer_error: list[torch.Tensor] = []
     self._reset_term_last_triggered_step_id: list[torch.Tensor] = list()
     self._reset_term_last_triggered_once: list[torch.Tensor] = list()
 
@@ -411,13 +422,13 @@ class EventManager(ManagerBase):
         if term_cfg.is_global_time:
           lower, upper = term_cfg.interval_range_s
           time_left = torch.rand(1) * (upper - lower) + lower
-          self._interval_term_time_left.append(time_left)
         else:
           lower, upper = term_cfg.interval_range_s
           time_left = (
             torch.rand(self.num_envs, device=self.device) * (upper - lower) + lower
           )
-          self._interval_term_time_left.append(time_left)
+        self._interval_term_time_left.append(time_left)
+        self._interval_timer_error.append(torch.zeros_like(time_left))
       elif term_cfg.mode == "reset":
         step_count = torch.zeros(self.num_envs, device=self.device, dtype=torch.int32)
         self._reset_term_last_triggered_step_id.append(step_count)

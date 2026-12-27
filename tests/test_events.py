@@ -1119,3 +1119,23 @@ def test_interval_timer_reset_all_envs(device):
   timer[:] = 0.0
   manager.reset(env_ids=None)
   assert ((timer >= 5.0) & (timer <= 10.0)).all()
+
+
+@pytest.mark.parametrize("global_time", [False, True])
+@pytest.mark.parametrize("period, steps", [(3.0, 150), (0.20001, 11)])
+def test_fixed_interval_period(device, global_time, period, steps):
+  fired = []
+
+  def record(env, env_ids):
+    fired.append(_step)
+
+  cfg = EventTermCfg(
+    mode="interval",
+    func=record,
+    interval_range_s=(period, period),
+    is_global_time=global_time,
+  )
+  manager = EventManager({"push": cfg}, _make_mock_env(device))
+  for _step in range(1, 2 * steps + 1):
+    manager.apply("interval", dt=0.02)
+  assert fired == [steps, 2 * steps]

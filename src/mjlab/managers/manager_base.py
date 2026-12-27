@@ -14,6 +14,22 @@ if TYPE_CHECKING:
   from mjlab.envs import ManagerBasedRlEnv
 
 
+def advance_fixed_timer(
+  remaining: torch.Tensor,
+  error: torch.Tensor,
+  dt: float | torch.Tensor,
+  period: float,
+  ids: torch.Tensor | slice = slice(None),
+) -> torch.Tensor:
+  """Use compensated subtraction so rounding does not accumulate across steps."""
+  previous = remaining[ids]
+  decrement = dt - error[ids]
+  updated = previous - decrement
+  error[ids] = (previous - updated) - decrement
+  remaining[ids] = updated
+  return updated <= torch.finfo(remaining.dtype).eps * period
+
+
 @dataclass
 class ManagerTermBaseCfg:
   """Base configuration for manager terms.

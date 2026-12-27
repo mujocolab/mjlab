@@ -177,3 +177,19 @@ def test_motion_command_timer_resample_triggers_forward():
   cmd._env.sim.forward.reset_mock()
   MotionCommand._update_command(cmd, env_ids=None)
   cmd._env.sim.forward.assert_not_called()
+
+
+@pytest.mark.parametrize("period, steps", [(0.2, 10), (0.20001, 11), (120.0, 6000)])
+def test_fixed_command_period(counter_env, period, steps):
+  term = counter_env.command_manager.get_term("counter")
+  term.cfg.resampling_time_range = (period, period)
+  counter_env.reset()
+  ids = torch.tensor([0, 2], device=term.device)
+  delta = torch.tensor([0.02, 0.0, 0.02, 0.0], device=term.device)
+  for _ in range(steps - 1):
+    term.compute(0.02)
+  assert term.command_counter.tolist() == [1, 1, 1, 1]
+  term.compute(delta)
+  assert term.command_counter.tolist() == [2, 1, 2, 1]
+  term.compute(0.02, env_ids=ids + 1)
+  assert term.command_counter.tolist() == [2, 2, 2, 2]
