@@ -464,7 +464,7 @@ class ContactSensor(Sensor[ContactData]):
 
     state.last_air_time[:] = torch.where(
       is_first_contact,
-      state.current_air_time + elapsed_time,
+      state.current_air_time,
       state.last_air_time,
     )
     state.current_air_time[:] = torch.where(
@@ -475,7 +475,7 @@ class ContactSensor(Sensor[ContactData]):
 
     state.last_contact_time[:] = torch.where(
       is_first_detached,
-      state.current_contact_time + elapsed_time,
+      state.current_contact_time,
       state.last_contact_time,
     )
     state.current_contact_time[:] = torch.where(

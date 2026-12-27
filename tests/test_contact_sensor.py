@@ -591,6 +591,36 @@ def test_air_time_tracking(device):
   assert torch.any(data3.found > 0)
 
 
+def test_completed_phase_durations(device):
+  """The transition substep belongs only to the new phase."""
+  cfg = ContactSensorCfg(
+    name="box_contact",
+    primary=ContactMatch(mode="geom", pattern="box_geom", entity="box"),
+    fields=("found",),
+    track_air_time=True,
+  )
+  scene, sim = create_scene_with_sensor(FALLING_BOX_XML, "box", cfg, device)
+  sensor = scene["box_contact"]
+  dt = sim.cfg.mujoco.timestep
+  root = torch.zeros((2, 13), device=device)
+  root[:, 3] = 1.0
+
+  for contact in (False, False, True, True, True, False):
+    root[:, 2] = 0.095 if contact else 0.4
+    scene["box"].write_root_state_to_sim(root)
+    sim.step()
+    scene.update(dt)
+    assert torch.all((sensor.data.found > 0) == contact)
+
+  data = sensor.data
+  torch.testing.assert_close(
+    data.last_air_time, torch.full_like(data.last_air_time, 2 * dt)
+  )
+  torch.testing.assert_close(
+    data.last_contact_time, torch.full_like(data.last_contact_time, 3 * dt)
+  )
+
+
 def test_air_time_exact_at_large_sim_clock(device):
   """Air-time accumulation is independent of the sim-clock magnitude.
 

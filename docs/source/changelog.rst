@@ -107,6 +107,8 @@ Changed
 Fixed
 ^^^^^
 
+- Fixed ``ContactSensor`` counting the first substep of a new phase in both the
+  new phase and the previous ``last_air_time`` or ``last_contact_time``.
 - Joint actions now respect ``BaseActionCfg.preserve_order``.
 - Actions now only select targets driven by an actuator of their transmission type.
 - ``project_points()`` now keeps the leading dimension for a batch of one and
