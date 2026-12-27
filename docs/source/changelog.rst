@@ -107,6 +107,8 @@ Changed
 Fixed
 ^^^^^
 
+- ``dr.encoder_bias`` now leaves joints outside ``SceneEntityCfg.joint_ids`` unchanged
+  when selecting joints with a slice.
 - Joint actions now respect ``BaseActionCfg.preserve_order``.
 - Actions now only select targets driven by an actuator of their transmission type.
 - ``project_points()`` now keeps the leading dimension for a batch of one and

@@ -236,6 +236,7 @@ def encoder_bias(
   )
 
   if isinstance(joint_ids, slice):
-    asset.data.encoder_bias[env_ids] = bias_samples
+    # Keep the full draw so slicing preserves per-joint samples and RNG order.
+    asset.data.encoder_bias[env_ids, joint_ids] = bias_samples[:, joint_ids]
   else:
     asset.data.encoder_bias[env_ids[:, None], joint_ids_tensor] = bias_samples
