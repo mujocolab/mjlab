@@ -35,29 +35,64 @@ _DESIRED_FRAME_COLORS = ((1.0, 0.5, 0.5), (0.5, 1.0, 0.5), (0.5, 0.5, 1.0))
 
 class MotionLoader:
   def __init__(
-    self, motion_file: str, body_indexes: torch.Tensor, device: str = "cpu"
+    self,
+    motion_file: str,
+    body_indexes: torch.Tensor,
+    device: str = "cpu",
+    *,
+    step_dt: float | None = None,
   ) -> None:
-    data = np.load(motion_file)
-    self.joint_pos = torch.tensor(data["joint_pos"], dtype=torch.float32, device=device)
-    self.joint_vel = torch.tensor(data["joint_vel"], dtype=torch.float32, device=device)
-    self._body_pos_w = torch.tensor(
-      data["body_pos_w"], dtype=torch.float32, device=device
-    )
-    self._body_quat_w = torch.tensor(
-      data["body_quat_w"], dtype=torch.float32, device=device
-    )
-    self._body_lin_vel_w = torch.tensor(
-      data["body_lin_vel_w"], dtype=torch.float32, device=device
-    )
-    self._body_ang_vel_w = torch.tensor(
-      data["body_ang_vel_w"], dtype=torch.float32, device=device
-    )
-    self._body_indexes = body_indexes
-    self.body_pos_w = self._body_pos_w[:, self._body_indexes]
-    self.body_quat_w = self._body_quat_w[:, self._body_indexes]
-    self.body_lin_vel_w = self._body_lin_vel_w[:, self._body_indexes]
-    self.body_ang_vel_w = self._body_ang_vel_w[:, self._body_indexes]
+    with np.load(motion_file) as data:
+
+      def read(key: str) -> torch.Tensor:
+        return torch.tensor(data[key], dtype=torch.float32, device=device)
+
+      self.joint_pos = read("joint_pos")
+      self.joint_vel = read("joint_vel")
+      self.body_pos_w = read("body_pos_w")[:, body_indexes]
+      self.body_quat_w = read("body_quat_w")[:, body_indexes]
+      self.body_lin_vel_w = read("body_lin_vel_w")[:, body_indexes]
+      self.body_ang_vel_w = read("body_ang_vel_w")[:, body_indexes]
+      if step_dt is not None and "fps" in data:
+        fps = data["fps"]
+        rate = (
+          float(fps.item()) if fps.size == 1 and fps.dtype.kind in "fiu" else math.nan
+        )
+        if not math.isfinite(rate) or rate <= 0:
+          raise ValueError(f"{motion_file}: fps must be a finite positive number")
+        stride = rate * step_dt
+        if self.joint_pos.shape[0] and not math.isclose(stride, 1.0):
+          self._resample(stride)
     self.time_step_total = self.joint_pos.shape[0]
+
+  def _resample(self, stride: float) -> None:
+    n = self.joint_pos.shape[0]
+    # Keep the last pose for the rest of its frame interval before wrapping.
+    count = max(1, math.ceil(n / stride - 1e-9))
+    source = torch.arange(count, device=self.joint_pos.device, dtype=torch.float64)
+    source = (source * stride).clamp(max=n - 1)
+    lower = source.long()
+    upper = (lower + 1).clamp(max=n - 1)
+    weight = (source - lower).float().unsqueeze(-1)
+
+    self.joint_pos = torch.lerp(self.joint_pos[lower], self.joint_pos[upper], weight)
+    self.joint_vel = torch.lerp(self.joint_vel[lower], self.joint_vel[upper], weight)
+    weight = weight.unsqueeze(-1)
+    self.body_pos_w = torch.lerp(self.body_pos_w[lower], self.body_pos_w[upper], weight)
+    self.body_lin_vel_w = torch.lerp(
+      self.body_lin_vel_w[lower], self.body_lin_vel_w[upper], weight
+    )
+    self.body_ang_vel_w = torch.lerp(
+      self.body_ang_vel_w[lower], self.body_ang_vel_w[upper], weight
+    )
+
+    q0, q1 = self.body_quat_w[lower], self.body_quat_w[upper]
+    dot = (q0 * q1).sum(dim=-1, keepdim=True)
+    q1 = torch.where(dot < 0, -q1, q1)
+    angle = dot.abs().clamp(max=1).acos() / math.pi
+    a = (1 - weight) * torch.sinc((1 - weight) * angle)
+    b = weight * torch.sinc(weight * angle)
+    self.body_quat_w = torch.nn.functional.normalize(a * q0 + b * q1, dim=-1)
 
 
 class MotionCommand(CommandTerm):
@@ -79,7 +114,7 @@ class MotionCommand(CommandTerm):
     )
 
     self.motion = MotionLoader(
-      self.cfg.motion_file, self.body_indexes, device=self.device
+      self.cfg.motion_file, self.body_indexes, device=self.device, step_dt=env.step_dt
     )
     self.time_steps = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
     self.body_pos_relative_w = torch.zeros(

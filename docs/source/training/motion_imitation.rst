@@ -36,6 +36,10 @@ Convert a CSV to the NPZ format mjlab expects:
 
 The script plays the motion through MuJoCo Warp, computes forward kinematics
 for every body, and uploads the resulting NPZ to your WandB registry.
+Its default output rate is 50 Hz. Tracking uses the NPZ's ``fps`` to align
+the reference to the environment's control steps when the rates differ.
+Files without ``fps`` use one source frame per control step. The tracking
+policy's ONNX export indexes the aligned reference by control step.
 
 .. warning::
 

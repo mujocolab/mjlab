@@ -166,6 +166,8 @@ Fixed
   rotation path, preserving input views and allowing inputs that require gradients.
 - ``csv_to_npz`` now computes angular velocities for two-frame motions, including
   clips reduced to two frames by cropping or resampling.
+- Motion tracking now respects the reference NPZ's frame rate when it differs
+  from the environment's control frequency.
 - Preserve mesh convex hull vertex limits when merging non-first mesh variants.
 - ``posture`` and ``variable_posture`` now pair each joint with its own ``std`` when
   ``asset_cfg.preserve_order=True``.
