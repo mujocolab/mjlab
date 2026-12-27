@@ -1553,7 +1553,8 @@ def create_rotation_matrix_from_view(
     Args:
         eyes: Position of the camera in world coordinates.
         targets: Position of the object in world coordinates.
-        up_axis: The up axis of the camera. Defaults to "Z".
+        up_axis: The up axis of the camera. Defaults to "Z". When the view direction
+            is parallel to this axis, the camera uses positive X as its up direction.
         device: The device to create torch tensors on. Defaults to "cpu".
 
     The vectors are broadcast against each other so they all have shape (N, 3).
@@ -1564,21 +1565,19 @@ def create_rotation_matrix_from_view(
     Reference:
     Based on PyTorch3D (https://github.com/facebookresearch/pytorch3d/blob/eaf0709d6af0025fe94d1ee7cec454bc3054826a/pytorch3d/renderer/cameras.py#L1635-L1685)
     """
-    if up_axis == "Y":
-        up_axis_vec = torch.tensor((0, 1, 0), device=device, dtype=torch.float32).repeat(eyes.shape[0], 1)
-    elif up_axis == "Z":
-        up_axis_vec = torch.tensor((0, 0, 1), device=device, dtype=torch.float32).repeat(eyes.shape[0], 1)
-    else:
+    if up_axis not in ("Y", "Z"):
         raise ValueError(f"Invalid up axis: {up_axis}. Valid options are 'Y' and 'Z'.")
 
     # get rotation matrix in opengl format (-Z forward, +Y up)
     z_axis = -torch.nn.functional.normalize(targets - eyes, eps=1e-5)
-    x_axis = torch.nn.functional.normalize(torch.cross(up_axis_vec, z_axis, dim=1), eps=1e-5)
+    x, y, z = torch.eye(3, device=device, dtype=z_axis.dtype)
+    up = y if up_axis == "Y" else z
+    right = torch.cross(up.expand_as(z_axis), z_axis, dim=1)
+    # Looking along the up axis leaves roll undefined. World X is perpendicular to both supported up axes.
+    parallel = torch.linalg.vector_norm(right, dim=1, keepdim=True) < 1e-5
+    fallback = torch.cross(x.expand_as(z_axis), z_axis, dim=1)
+    x_axis = torch.nn.functional.normalize(torch.where(parallel, fallback, right), eps=1e-5)
     y_axis = torch.nn.functional.normalize(torch.cross(z_axis, x_axis, dim=1), eps=1e-5)
-    is_close = torch.isclose(x_axis, torch.tensor(0.0), atol=5e-3).all(dim=1, keepdim=True)
-    if is_close.any():
-        replacement = torch.nn.functional.normalize(torch.cross(y_axis, z_axis, dim=1), eps=1e-5)
-        x_axis = torch.where(is_close, replacement, x_axis)
     R = torch.cat((x_axis[:, None, :], y_axis[:, None, :], z_axis[:, None, :]), dim=1)
     return R.transpose(1, 2)
 
