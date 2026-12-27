@@ -191,6 +191,12 @@ class SimulationCfg:
   """Bounding-volume filters applied during broadphase collision checking.
 
   If None, use the MuJoCo Warp default."""
+  deterministic: bool | None = None
+  """Enable all MuJoCo Warp determinism features. This can slow down stepping.
+  If None, keep the backend default."""
+  disable_overflow_warnings: tuple[Literal["iterations", "ls_iterations"], ...] = ()
+  """Silence selected solver or line search iteration limit warnings before
+  graph capture. Does not change the solver limits or other overflow warnings."""
   graph_conditional: bool | None = None
   """Use CUDA graph conditional nodes, which let the solver exit early once all
   worlds converge. Requires CUDA 12.4 or newer.
@@ -226,6 +232,18 @@ class SimulationCfg:
       wp_opt.broadphase_filter = mjwarp.BroadphaseFilter(0)
       for name in self.broadphase_filter:
         wp_opt.broadphase_filter |= _BROADPHASE_FILTER_MAP[name]
+    if self.deterministic is not None:
+      wp_opt.deterministic = int(
+        mjwarp.DeterminismType.ALL
+        if self.deterministic
+        else mjwarp.DeterminismType.NONE
+      )
+    for name in self.disable_overflow_warnings:
+      flag = {
+        "iterations": mjwarp.OverflowType.ITERATIONS,
+        "ls_iterations": mjwarp.OverflowType.LS_ITERATIONS,
+      }[name]
+      wp_opt.warn_overflow &= ~int(flag)
     if self.graph_conditional is not None:
       wp_opt.graph_conditional = self.graph_conditional
 
