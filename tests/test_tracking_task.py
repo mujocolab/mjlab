@@ -1,14 +1,18 @@
 """Tests specific to motion tracking tasks."""
 
+from pathlib import Path
 from unittest.mock import Mock
 
+import numpy as np
 import pytest
 import torch
 
 from mjlab.asset_zoo.robots import G1_ACTION_SCALE
+from mjlab.envs import ManagerBasedRlEnv
 from mjlab.envs.mdp.actions import JointPositionActionCfg
 from mjlab.tasks.registry import list_tasks, load_env_cfg
 from mjlab.tasks.tracking.mdp import MotionCommand, MotionCommandCfg
+from mjlab.tasks.tracking.mdp.commands import MotionLoader
 from mjlab.utils.lab_api.math import quat_apply, quat_from_euler_xyz, quat_mul
 
 
@@ -148,3 +152,125 @@ def test_g1_tracking_has_correct_action_scale(g1_tracking_task_ids: list[str]) -
     assert joint_pos_action.scale == G1_ACTION_SCALE, (
       f"Task {task_id} action scale mismatch, expected G1_ACTION_SCALE"
     )
+
+
+def _reference_arrays(
+  times: np.ndarray, num_joints: int = 1, num_bodies: int = 2
+) -> dict[str, np.ndarray]:
+  n = len(times)
+  return {
+    "joint_pos": np.broadcast_to(times[:, None], (n, num_joints)).copy(),
+    "joint_vel": np.full((n, num_joints), 1.0, dtype=np.float32),
+    "body_pos_w": np.broadcast_to((0.0, 0.0, 0.8), (n, num_bodies, 3)).copy(),
+    "body_quat_w": np.broadcast_to((1.0, 0.0, 0.0, 0.0), (n, num_bodies, 4)).copy(),
+    "body_lin_vel_w": np.full((n, num_bodies, 3), 2.0, dtype=np.float32),
+    "body_ang_vel_w": np.full((n, num_bodies, 3), -3.0, dtype=np.float32),
+  }
+
+
+@pytest.mark.parametrize(
+  ("fps", "decimation", "ticks"), [(25, 4, 14), (50, 2, 14), (30, 4, 12), (100, 4, 4)]
+)
+def test_tracking_motion_uses_control_timeline(
+  tmp_path: Path, fps: int, decimation: int, ticks: int
+) -> None:
+  cfg = load_env_cfg("Mjlab-Tracking-Flat-Unitree-G1", play=True)
+  cfg.scene.num_envs = 1
+  cfg.decimation = decimation
+  cfg.terminations = {}
+  cfg.curriculum = {}
+  robot = cfg.scene.entities["robot"].spec_fn().compile()
+  times = np.arange(7, dtype=np.float32) / fps
+  path = tmp_path / "reference.npz"
+  np.savez(
+    path,
+    allow_pickle=False,
+    fps=[fps],
+    **_reference_arrays(times, robot.nv - 6, robot.nbody - 1),
+  )
+  motion_cfg = cfg.commands["motion"]
+  assert isinstance(motion_cfg, MotionCommandCfg)
+  motion_cfg.motion_file = str(path)
+
+  env = ManagerBasedRlEnv(cfg=cfg, device="cpu")
+  try:
+    env.reset()
+    cmd = env.command_manager.get_term("motion")
+    assert isinstance(cmd, MotionCommand)
+    action = torch.zeros((1, env.action_manager.total_action_dim))
+    for tick in range(1, ticks):
+      assert cmd.joint_pos[0, 0].item() == pytest.approx(
+        min(tick * env.step_dt, float(times[-1]))
+      )
+      env.step(action)
+    assert cmd.motion.time_step_total == ticks
+    assert cmd.time_steps.item() == 0
+    assert cmd.joint_pos[0, 0].item() == 0.0
+  finally:
+    env.close()
+
+
+def test_motion_resampling_interpolates_rotation_and_velocity(tmp_path: Path) -> None:
+  arrays = _reference_arrays(np.arange(2, dtype=np.float32) / 25)
+  half_angle = np.deg2rad(75)
+  arrays["body_quat_w"][1, 0] = -np.array(
+    [np.cos(half_angle), 0, 0, np.sin(half_angle)]
+  )
+  arrays["body_quat_w"][1, 1] *= -1
+  arrays["joint_vel"][1] = 5
+  arrays["body_lin_vel_w"][1] = 6
+  arrays["body_ang_vel_w"][1] = 1
+  path = tmp_path / "reference.npz"
+  np.savez(path, allow_pickle=False, fps=25.0, **arrays)
+
+  motion = MotionLoader(str(path), torch.tensor([1, 0]), step_dt=0.01)
+  expected = torch.tensor(
+    [[1.0, 0, 0, 0], [np.cos(half_angle / 4), 0, 0, np.sin(half_angle / 4)]],
+    dtype=torch.float32,
+  )
+  torch.testing.assert_close(motion.body_quat_w[1], expected)
+  torch.testing.assert_close(motion.joint_vel[1], torch.tensor([2.0]))
+  torch.testing.assert_close(motion.body_lin_vel_w[1], torch.full((2, 3), 3.0))
+  torch.testing.assert_close(motion.body_ang_vel_w[1], torch.full((2, 3), -2.0))
+
+
+@pytest.mark.parametrize("fps", [None, 50.0])
+def test_motion_retains_original_bits_at_control_rate_or_without_fps(
+  tmp_path: Path, fps: float | None
+) -> None:
+  arrays = _reference_arrays(np.array([-0.0, 0.02], dtype=np.float32))
+  arrays["body_quat_w"][1] *= -1
+  path = tmp_path / "reference.npz"
+  contents = dict(arrays)
+  if fps is not None:
+    contents["fps"] = np.array([fps])
+  np.savez(path, allow_pickle=False, **contents)
+  motion = MotionLoader(str(path), torch.tensor([1]), step_dt=0.02)
+
+  assert motion.time_step_total == 2
+  for field, raw in arrays.items():
+    if field.startswith("body_"):
+      raw = raw[:, [1]]
+    expected = torch.tensor(raw, dtype=torch.float32).view(torch.int32)
+    assert torch.equal(getattr(motion, field).view(torch.int32), expected)
+
+
+@pytest.mark.parametrize("fps", [0, -25, np.nan, np.inf, [25, 50], "50"])
+def test_motion_rejects_invalid_fps(
+  tmp_path: Path, fps: float | list[int] | str
+) -> None:
+  path = tmp_path / "reference.npz"
+  np.savez(
+    path, allow_pickle=False, fps=fps, **_reference_arrays(np.array([0.0, 0.02]))
+  )
+  with pytest.raises(ValueError, match="fps"):
+    MotionLoader(str(path), torch.tensor([0]), step_dt=0.02)
+
+
+def test_motion_still_rejects_missing_required_fields(tmp_path: Path) -> None:
+  path = tmp_path / "reference.npz"
+  arrays = _reference_arrays(np.array([0.0, 0.02]))
+  del arrays["joint_vel"]
+  np.savez(path, allow_pickle=False, **arrays)
+  with pytest.raises(KeyError, match="joint_vel"):
+    MotionLoader(str(path), torch.tensor([0]))
