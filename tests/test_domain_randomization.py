@@ -465,6 +465,28 @@ def test_partial_env_ids(env):
   assert result[3] == original[3]
 
 
+@pytest.mark.parametrize("joint_ids", [slice(0, 2), slice(None, None, 2), slice(2, 2)])
+def test_encoder_bias_joint_slice(device, joint_ids):
+  env = create_test_env(device)
+  bias = env.scene["robot"].data.encoder_bias
+  env_ids = torch.tensor([2, 0], device=device)
+  bias.fill_(0.5)
+  expected = bias.clone()
+
+  torch.manual_seed(42)
+  dr.encoder_bias(env, env_ids, (-0.1, 0.1))
+  expected[env_ids, joint_ids] = bias[env_ids, joint_ids]
+  next_sample = torch.rand(1, device=device)
+
+  bias.fill_(0.5)
+  torch.manual_seed(42)
+  dr.encoder_bias(
+    env, env_ids, (-0.1, 0.1), SceneEntityCfg("robot", joint_ids=joint_ids)
+  )
+  assert torch.equal(bias, expected)
+  assert torch.equal(torch.rand(1, device=device), next_sample)
+
+
 # CUDA graph.
 
 
