@@ -197,13 +197,16 @@ class ObservationManager(ManagerBase):
       idx = 0
       data = obs_buffer[group_name]
       assert isinstance(data, torch.Tensor)
+      dim = self._group_obs_concatenate_dim[group_name]
+      if dim >= 0:
+        dim -= 1  # Selecting one environment removes the batch dimension.
       for name, shape in zip(
         self._group_obs_term_names[group_name],
         self._group_obs_term_dim[group_name],
         strict=False,
       ):
-        data_length = np.prod(shape)
-        term = data[env_idx, idx : idx + data_length]
+        data_length = shape[dim]
+        term = data[env_idx].narrow(dim, idx, data_length)
         terms.append((group_name + "-" + name, term.cpu().tolist()))
         idx += data_length
 

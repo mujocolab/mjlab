@@ -610,3 +610,27 @@ def test_term_major_ordering(mock_env, device):
   # Verify term-major ordering.
   assert result == expected_term_major, f"Expected term-major ordering, got {result}"
   assert result != expected_time_major, "Should not match time-major"
+
+
+@pytest.mark.parametrize("dim", [-1, 0, 1])
+def test_iterable_terms_preserve_history(mock_env, dim):
+  values = torch.arange(12, device=mock_env.device).reshape(4, 3).float()
+  width = 1 if dim == 0 else 2
+  group = ObservationGroupCfg(
+    terms={
+      "a": ObservationTermCfg(func=lambda env: values[:, :width]),
+      "b": ObservationTermCfg(func=lambda env: values[:, 2:]),
+    },
+    history_length=2,
+    flatten_history_dim=False,
+    concatenate_dim=dim,
+  )
+  manager = ObservationManager({"actor": group}, mock_env)
+  manager.compute(update_history=True)
+  values += 10
+  manager.compute(update_history=True)
+
+  assert dict(manager.get_active_iterable_terms(1)) == {
+    "actor-a": [[3, 4][:width], [13, 14][:width]],
+    "actor-b": [[5], [15]],
+  }
