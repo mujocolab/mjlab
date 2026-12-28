@@ -6,12 +6,14 @@ import mujoco
 import numpy as np
 import pytest
 
-from mjlab.terrains.config import ALL_TERRAIN_PRESETS
+from mjlab.terrains.config import ALL_TERRAIN_PRESETS, box_random_grid, tilted_grid
 from mjlab.terrains.primitive_terrains import (
   _MIN_BORDER_HEIGHT,
   BoxInvertedPyramidStairsTerrainCfg,
   BoxPyramidStairsTerrainCfg,
+  BoxRandomGridTerrainCfg,
   BoxSteppingStonesTerrainCfg,
+  BoxTiltedGridTerrainCfg,
 )
 from mjlab.terrains.terrain_generator import (
   FlatPatchSamplingCfg,
@@ -120,6 +122,44 @@ def test_pyramid_stairs_border_present_at_zero_difficulty(cfg_cls):
     # top must be flush with the ground plane at z=0.
     assert geom.size[2] >= _MIN_BORDER_HEIGHT / 2 - 1e-9
     assert np.isclose(geom.pos[2] + geom.size[2], 0.0, atol=1e-6)
+
+
+@pytest.mark.parametrize(
+  "cfg",
+  [
+    box_random_grid(size=(8.0, 8.0)),
+    box_random_grid(size=(10.0, 10.0)),
+    box_random_grid(size=(10.0, 10.0), merge_similar_heights=True),
+    box_random_grid(size=(8.0, 8.0), platform_width=1.2),
+    tilted_grid(size=(8.0, 8.0)),
+    tilted_grid(size=(8.0, 8.0), grid_width=0.5),
+  ],
+)
+def test_grid_terrain_has_no_gap_around_platform(
+  cfg: BoxRandomGridTerrainCfg | BoxTiltedGridTerrainCfg,
+):
+  """Grid cells centered under the platform are left out, and they can reach past
+  its edge. The platform must cover them, or a slot opens beside the spawn point."""
+  spec = mujoco.MjSpec()
+  spec.worldbody.add_body(name="terrain")
+  out = cfg.function(difficulty=0.5, spec=spec, rng=np.random.default_rng(0))
+  model = spec.compile()
+  data = mujoco.MjData(model)
+  mujoco.mj_forward(model, data)
+
+  # Cast down over the platform and one cell around it. The 3 mm shift keeps the
+  # rays off the seams between cells.
+  reach = cfg.platform_width / 2 + cfg.grid_width
+  offsets = np.arange(-reach, reach, 0.02) + 0.003
+  down = np.array([0.0, 0.0, -1.0])
+  geom_id = np.zeros(1, dtype=np.int32)
+  start_z = out.origin[2] + 10.0
+  for dx in offsets:
+    for dy in offsets:
+      start = np.array([out.origin[0] + dx, out.origin[1] + dy, start_z])
+      dist = mujoco.mj_ray(model, data, start, down, None, True, -1, geom_id)
+      # A miss (-1) or a hit on the pit floor means nothing is there to stand on.
+      assert 0.0 <= dist < 11.0, f"gap at offset ({dx:.3f}, {dy:.3f}) from the origin"
 
 
 @pytest.mark.parametrize("preset_name", sorted(ALL_TERRAIN_PRESETS))

@@ -37,6 +37,31 @@ _MUJOCO_GREEN = (0.25, 0.80, 0.45)
 _MIN_BORDER_HEIGHT = 0.05
 
 
+def _platform_span(
+  center: float,
+  platform_width: float,
+  first_cell_edge: float,
+  cell_width: float,
+  num_cells: int,
+) -> tuple[float, float]:
+  """Extent of a grid terrain's center platform along one axis.
+
+  The platform replaces every grid cell whose center lies under it. Such a cell can
+  reach past the configured platform edge, so the platform grows to cover the cells
+  it replaces. It is never narrower than ``platform_width``.
+  """
+  lo, hi = center - platform_width / 2, center + platform_width / 2
+  cell_centers = first_cell_edge + (np.arange(num_cells) + 0.5) * cell_width
+  replaced = cell_centers[(cell_centers >= lo) & (cell_centers <= hi)]
+  if replaced.size == 0:
+    return lo, hi
+  # Cell centers are in ascending order.
+  return (
+    min(lo, float(replaced[0]) - cell_width / 2),
+    max(hi, float(replaced[-1]) + cell_width / 2),
+  )
+
+
 @dataclass(kw_only=True)
 class BoxFlatTerrainCfg(SubTerrainCfg):
   def function(
@@ -531,15 +556,28 @@ class BoxRandomGridTerrainCfg(SubTerrainCfg):
       boxes_list.extend(box_list_)
       box_colors.extend(box_color_)
 
-    # Platform
+    # Platform. It covers the grid cells left out under it (see _platform_span).
     platform_height = terrain_height + grid_height
     platform_center_z = -terrain_height / 2 + grid_height / 2
-    half_platform = self.platform_width / 2
+    x_min, x_max = _platform_span(
+      self.size[0] / 2,
+      self.platform_width,
+      border_width / 2,
+      self.grid_width,
+      num_boxes_x,
+    )
+    y_min, y_max = _platform_span(
+      self.size[1] / 2,
+      self.platform_width,
+      border_width / 2,
+      self.grid_width,
+      num_boxes_y,
+    )
 
     box = body.add_geom(
       type=mujoco.mjtGeom.mjGEOM_BOX,
-      size=(half_platform, half_platform, platform_height / 2),
-      pos=(self.size[0] / 2, self.size[1] / 2, platform_center_z),
+      size=((x_max - x_min) / 2, (y_max - y_min) / 2, platform_height / 2),
+      pos=((x_min + x_max) / 2, (y_min + y_max) / 2, platform_center_z),
     )
     boxes_list.append(box)
     box_colors.append(brand_ramp(_MUJOCO_GREEN, 0.5))
@@ -1522,11 +1560,17 @@ class BoxTiltedGridTerrainCfg(SubTerrainCfg):
     )
     geometries.append(TerrainGeometry(geom=floor_geom, color=(0.1, 0.1, 0.1, 1.0)))
 
-    # Platform.
+    # Platform. It covers the grid cells left out under it (see _platform_span).
+    x_min, x_max = _platform_span(
+      self.size[0] / 2, self.platform_width, half_border, self.grid_width, num_boxes_x
+    )
+    y_min, y_max = _platform_span(
+      self.size[1] / 2, self.platform_width, half_border, self.grid_width, num_boxes_y
+    )
     platform_geom = body.add_geom(
       type=mujoco.mjtGeom.mjGEOM_BOX,
-      size=(self.platform_width / 2, self.platform_width / 2, half_height),
-      pos=(self.size[0] / 2, self.size[1] / 2, z_center),
+      size=((x_max - x_min) / 2, (y_max - y_min) / 2, half_height),
+      pos=((x_min + x_max) / 2, (y_min + y_max) / 2, z_center),
     )
     geometries.append(
       TerrainGeometry(geom=platform_geom, color=brand_ramp(_MUJOCO_GREEN, 0.5))

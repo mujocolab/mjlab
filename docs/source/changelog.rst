@@ -107,6 +107,9 @@ Changed
 Fixed
 ^^^^^
 
+- ``BoxRandomGridTerrainCfg`` and ``BoxTiltedGridTerrainCfg`` no longer leave a slot
+  around the center platform when a grid cell under it reaches past its edge. The
+  platform now grows to cover those cells. On the random grid the slot had no floor.
 - Joint actions now respect ``BaseActionCfg.preserve_order``.
 - Actions now only select targets driven by an actuator of their transmission type.
 - ``project_points()`` now keeps the leading dimension for a batch of one and
