@@ -225,6 +225,7 @@ Training artifacts are written to:
 
     logs/rsl_rl/{experiment_name}/{timestamp}/
         model_{iteration}.pt      # policy checkpoints
+        {timestamp}.onnx          # exported policy, see "Exporting a policy"
         params/
             env.yaml              # full environment config
             agent.yaml            # full runner config
@@ -259,6 +260,64 @@ To resume from a W&B run:
         --num-envs 4096 \
         --agent.resume True \
         --wandb-run-path your-entity/mjlab/run-id
+
+
+Exporting a policy
+------------------
+
+The velocity, tracking and manipulation runners write the policy to
+``{timestamp}.onnx`` on every checkpoint save. The file includes the observation
+normalization and, for tracking tasks, the reference motion. Its metadata holds joint
+names, PD gains, default joint positions, action scales and observation terms.
+
+For your own task, set ``export_onnx_on_save = True`` in your runner class. The default
+metadata needs an entity named ``robot`` and a joint position action named
+``joint_pos``. Override ``get_export_metadata()`` to add fields, for example the control
+period ``self.env.unwrapped.step_dt``.
+
+`ExecuTorch <https://docs.pytorch.org/executorch/stable/index.html>`_, PyTorch's
+solution for deploying models on devices, runs the same policy from C++ without Python.
+This script writes the policy of a checkpoint and the metadata to one ``.pte`` file:
+
+.. code-block:: python
+
+    from dataclasses import asdict
+
+    import torch
+    from executorch.backends.xnnpack.partition.xnnpack_partitioner import (
+        XnnpackPartitioner,
+    )
+    from executorch.exir import to_edge_transform_and_lower
+
+    import mjlab.tasks  # Registers the tasks.
+    from mjlab.envs import ManagerBasedRlEnv
+    from mjlab.rl import MjlabOnPolicyRunner, RslRlVecEnvWrapper
+    from mjlab.tasks.registry import load_env_cfg, load_rl_cfg, load_runner_cls
+
+    task = "Mjlab-Velocity-Flat-Unitree-G1"
+    env_cfg = load_env_cfg(task, play=True)
+    env_cfg.scene.num_envs = 1
+    env = RslRlVecEnvWrapper(ManagerBasedRlEnv(env_cfg, device="cpu"))
+    runner_cls = load_runner_cls(task) or MjlabOnPolicyRunner
+    runner = runner_cls(env, asdict(load_rl_cfg(task)), device="cpu")
+    runner.load("model_1000.pt", load_cfg={"actor": True}, map_location="cpu")
+
+    policy = runner.alg.get_policy().as_onnx().eval()
+    program = torch.export.export(policy, policy.get_dummy_inputs())
+    to_edge_transform_and_lower(
+        program,
+        partitioner=[XnnpackPartitioner()],
+        constant_methods=runner.get_export_metadata("my-run"),
+    ).to_executorch().save("policy.pte")
+
+``uv run --with executorch python export_policy.py`` runs it in a temporary environment
+with the PyTorch release that ExecuTorch needs. In the ``.pte`` file, ``forward``
+returns the actions, and each metadata field is a method with the same name. In C++,
+``module.execute("joint_names")`` returns the joint names. Nested lists become one flat
+list.
+
+For a tracking task, also set ``env_cfg.commands["motion"].motion_file``. Unlike the
+``.onnx`` file, the ``.pte`` file does not contain the reference motion.
 
 
 Citation
