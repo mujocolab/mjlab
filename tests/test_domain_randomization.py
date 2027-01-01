@@ -2615,6 +2615,112 @@ def test_pair_friction_isotropic_roll_dict_ranges(pair_env):
     assert torch.allclose(after[:, pair_ids, ax], before[:, pair_ids, ax])
 
 
+def test_pair_friction_isotropic_tangent2_only(pair_env):
+  """isotropic=True with only axis 1 preserves randomized tangent2 and mirrors tangent1."""
+  torch.manual_seed(61)
+  env = pair_env
+  robot = env.scene["robot"]
+  pair_ids = robot.indexing.pair_ids
+  pf = env.sim.model.pair_friction
+  before = pf.clone()
+
+  try:
+    dr.pair_friction(
+      env, env_ids=None, ranges=(1.2, 1.8), operation="abs", axes=[1], isotropic=True
+    )
+    after = pf.clone()
+  finally:
+    pf.copy_(before)
+
+  # Axis 1 was randomized into range and must not be overwritten by axis 0.
+  assert torch.all((after[:, pair_ids, 1] >= 1.2) & (after[:, pair_ids, 1] <= 1.8))
+  assert torch.allclose(after[:, pair_ids, 0], after[:, pair_ids, 1])
+  for ax in (2, 3, 4):
+    assert torch.allclose(after[:, pair_ids, ax], before[:, pair_ids, ax])
+
+
+def test_pair_friction_isotropic_roll2_only(pair_env):
+  """isotropic=True with only axis 4 preserves randomized roll2 and mirrors roll1."""
+  torch.manual_seed(62)
+  env = pair_env
+  robot = env.scene["robot"]
+  pair_ids = robot.indexing.pair_ids
+  pf = env.sim.model.pair_friction
+  before = pf.clone()
+
+  try:
+    dr.pair_friction(
+      env, env_ids=None, ranges=(0.02, 0.05), operation="abs", axes=[4], isotropic=True
+    )
+    after = pf.clone()
+  finally:
+    pf.copy_(before)
+
+  # Axis 4 was randomized into range and must not be overwritten by axis 3.
+  assert torch.all((after[:, pair_ids, 4] >= 0.02) & (after[:, pair_ids, 4] <= 0.05))
+  assert torch.allclose(after[:, pair_ids, 3], after[:, pair_ids, 4])
+  for ax in (0, 1, 2):
+    assert torch.allclose(after[:, pair_ids, ax], before[:, pair_ids, ax])
+
+
+def test_pair_friction_isotropic_spin_only_leaves_tangent_unchanged(pair_env):
+  """isotropic=True with only spin axis 2 leaves tangent and roll axes untouched."""
+  torch.manual_seed(63)
+  env = pair_env
+  robot = env.scene["robot"]
+  pair_ids = robot.indexing.pair_ids
+  pf = env.sim.model.pair_friction
+  before = pf.clone()
+  pf[:, pair_ids, 0] = 0.8
+  pf[:, pair_ids, 1] = 0.2
+
+  try:
+    dr.pair_friction(
+      env, env_ids=None, ranges=(0.001, 0.01), operation="abs", axes=[2], isotropic=True
+    )
+    after = pf.clone()
+  finally:
+    pf.copy_(before)
+
+  assert torch.allclose(
+    after[:, pair_ids, 0], torch.full_like(after[:, pair_ids, 0], 0.8)
+  )
+  assert torch.allclose(
+    after[:, pair_ids, 1], torch.full_like(after[:, pair_ids, 1], 0.2)
+  )
+  for ax in (3, 4):
+    assert torch.allclose(after[:, pair_ids, ax], before[:, pair_ids, ax])
+
+
+def test_pair_friction_isotropic_roll_string_ranges_dict(pair_env):
+  """isotropic=True with string-keyed axis dicts mirrors roll2 = roll1 on matched pairs."""
+  torch.manual_seed(64)
+  env = pair_env
+  robot = env.scene["robot"]
+  base_pair = robot.indexing.pair_ids[robot.pair_names.index("base_floor")]
+  foot_pair = robot.indexing.pair_ids[robot.pair_names.index("foot_floor")]
+  pf = env.sim.model.pair_friction
+  before = pf.clone()
+
+  try:
+    dr.pair_friction(
+      env,
+      env_ids=None,
+      ranges={"base_floor": {3: (0.001, 0.01)}},
+      operation="abs",
+      isotropic=True,
+    )
+    after = pf.clone()
+  finally:
+    pf.copy_(before)
+
+  assert not torch.allclose(after[:, base_pair, 3], before[:, base_pair, 3])
+  assert torch.allclose(after[:, base_pair, 4], after[:, base_pair, 3])
+  for ax in (0, 1, 2):
+    assert torch.allclose(after[:, base_pair, ax], before[:, base_pair, ax])
+  assert torch.allclose(after[:, foot_pair, :], before[:, foot_pair, :])
+
+
 def test_pair_friction_invalid_name(pair_env):
   """ValueError for unknown pair name."""
   env = pair_env

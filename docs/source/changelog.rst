@@ -107,6 +107,9 @@ Changed
 Fixed
 ^^^^^
 
+- ``dr.pair_friction`` with ``isotropic=True`` now mirrors whichever tangent or
+  roll axis was randomized (including string-keyed per-axis range dicts) instead
+  of overwriting randomized ``tangent2``/``roll2`` with un-randomized defaults.
 - Joint actions now respect ``BaseActionCfg.preserve_order``.
 - Actions now only select targets driven by an actuator of their transmission type.
 - ``project_points()`` now keeps the leading dimension for a batch of one and
