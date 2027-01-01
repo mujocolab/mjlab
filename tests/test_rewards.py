@@ -389,6 +389,43 @@ def test_term_rewards_sum_to_reward_buf(mock_env):
     manager.get_term("missing")
 
 
+def test_reward_manager_zero_dt_produces_no_nan(mock_env):
+  """Computing rewards with dt=0.0 and scale_by_dt=True must not produce NaN."""
+
+  def constant_with_nan(env):
+    r = torch.full((env.num_envs,), 3.0, device=env.device)
+    r[1] = float("nan")
+    return r
+
+  cfg = {"term": RewardTermCfg(func=constant_with_nan, weight=2.0, params={})}
+  manager = RewardManager(cfg, mock_env, scale_by_dt=True)
+
+  rewards = manager.compute(dt=0.0)
+
+  assert torch.isfinite(rewards).all()
+  assert torch.isfinite(manager._step_reward).all()
+  assert torch.isfinite(manager.term_rewards).all()
+  assert torch.all(rewards == 0.0)
+  assert torch.all(manager.term_rewards == 0.0)
+  expected_step = torch.tensor([6.0, 0.0, 6.0, 6.0], device=mock_env.device)
+  assert torch.equal(manager._step_reward[:, 0], expected_step)
+
+
+def test_step_reward_avoids_scale_roundtrip_drift(mock_env):
+  """_step_reward stores exact raw * weight without multiplying and dividing by dt."""
+
+  def constant_reward(env):
+    return torch.full((env.num_envs,), 3.0, device=env.device)
+
+  cfg = {"term": RewardTermCfg(func=constant_reward, weight=0.1, params={})}
+  manager = RewardManager(cfg, mock_env, scale_by_dt=True)
+
+  manager.compute(dt=0.03)
+
+  expected_step = torch.full((4,), 3.0 * 0.1, device=mock_env.device)
+  assert torch.equal(manager._step_reward[:, 0], expected_step)
+
+
 def test_reward_shape_validation_rejects_bad_compute_output(mock_env):
   """Reward terms must return one scalar per environment."""
   cfg = {"bad": RewardTermCfg(func=lambda env: torch.ones(env.num_envs, 1), weight=1.0)}

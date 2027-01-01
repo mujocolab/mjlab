@@ -107,6 +107,9 @@ Changed
 Fixed
 ^^^^^
 
+- ``RewardManager.compute`` now stores the unscaled ``raw * weight`` reward
+  directly in ``_step_reward`` instead of dividing the scaled value by ``dt``,
+  avoiding ``0 / 0`` ``NaN`` values when ``dt == 0`` and unnecessary rounding.
 - Joint actions now respect ``BaseActionCfg.preserve_order``.
 - Actions now only select targets driven by an actuator of their transmission type.
 - ``project_points()`` now keeps the leading dimension for a batch of one and
