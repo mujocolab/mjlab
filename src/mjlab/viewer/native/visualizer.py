@@ -65,6 +65,8 @@ class MujocoNativeDebugVisualizer(DebugVisualizer):
     """Add an arrow visualization using MuJoCo's arrow geometry."""
     del label  # Unused.
 
+    if self._mjv_scene.ngeom >= self._mjv_scene.maxgeom:
+      return
     self._mjv_scene.ngeom += 1
     geom = self._mjv_scene.geoms[self._mjv_scene.ngeom - 1]
     geom.category = mujoco.mjtCatBit.mjCAT_DECOR
@@ -175,6 +177,8 @@ class MujocoNativeDebugVisualizer(DebugVisualizer):
     """Add a sphere visualization using MuJoCo's sphere geometry."""
     del label  # Unused.
 
+    if self._mjv_scene.ngeom >= self._mjv_scene.maxgeom:
+      return
     self._mjv_scene.ngeom += 1
     geom = self._mjv_scene.geoms[self._mjv_scene.ngeom - 1]
     geom.category = mujoco.mjtCatBit.mjCAT_DECOR
@@ -200,6 +204,8 @@ class MujocoNativeDebugVisualizer(DebugVisualizer):
     """Add a cylinder visualization using MuJoCo's cylinder connector."""
     del label  # Unused.
 
+    if self._mjv_scene.ngeom >= self._mjv_scene.maxgeom:
+      return
     self._mjv_scene.ngeom += 1
     geom = self._mjv_scene.geoms[self._mjv_scene.ngeom - 1]
     geom.category = mujoco.mjtCatBit.mjCAT_DECOR
@@ -232,6 +238,8 @@ class MujocoNativeDebugVisualizer(DebugVisualizer):
     """Add an ellipsoid visualization using MuJoCo's ellipsoid geometry."""
     del label  # Unused.
 
+    if self._mjv_scene.ngeom >= self._mjv_scene.maxgeom:
+      return
     self._mjv_scene.ngeom += 1
     geom = self._mjv_scene.geoms[self._mjv_scene.ngeom - 1]
     geom.category = mujoco.mjtCatBit.mjCAT_DECOR
@@ -257,6 +265,8 @@ class MujocoNativeDebugVisualizer(DebugVisualizer):
     """Add a box visualization using MuJoCo's box geometry."""
     del label  # Unused.
 
+    if self._mjv_scene.ngeom >= self._mjv_scene.maxgeom:
+      return
     self._mjv_scene.ngeom += 1
     geom = self._mjv_scene.geoms[self._mjv_scene.ngeom - 1]
     geom.category = mujoco.mjtCatBit.mjCAT_DECOR

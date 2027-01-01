@@ -107,6 +107,8 @@ Changed
 Fixed
 ^^^^^
 
+- ``MujocoNativeDebugVisualizer`` now guards against ``ngeom >= maxgeom``
+  before appending debug primitives instead of raising ``IndexError``.
 - Joint actions now respect ``BaseActionCfg.preserve_order``.
 - Actions now only select targets driven by an actuator of their transmission type.
 - ``project_points()`` now keeps the leading dimension for a batch of one and
