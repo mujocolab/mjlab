@@ -107,6 +107,9 @@ Changed
 Fixed
 ^^^^^
 
+- ``XmlActuator`` now filters candidate XML actuators by ``transmission_type``
+  (``actuator.trntype``) so colliding joint, tendon, or site names bind to the
+  right actuator.
 - Joint actions now respect ``BaseActionCfg.preserve_order``.
 - Actions now only select targets driven by an actuator of their transmission type.
 - ``project_points()`` now keeps the leading dimension for a batch of one and

@@ -17,11 +17,23 @@ from typing import TYPE_CHECKING
 import mujoco
 import torch
 
-from mjlab.actuator.actuator import Actuator, ActuatorCfg, ActuatorCmd, CommandField
+from mjlab.actuator.actuator import (
+  Actuator,
+  ActuatorCfg,
+  ActuatorCmd,
+  CommandField,
+  TransmissionType,
+)
 from mjlab.utils.mujoco import detect_command_field
 
 if TYPE_CHECKING:
   from mjlab.entity import Entity
+
+_TRANSMISSION_TYPE_MAP: dict[TransmissionType, mujoco.mjtTrn] = {
+  TransmissionType.JOINT: mujoco.mjtTrn.mjTRN_JOINT,
+  TransmissionType.TENDON: mujoco.mjtTrn.mjTRN_TENDON,
+  TransmissionType.SITE: mujoco.mjtTrn.mjTRN_SITE,
+}
 
 
 @dataclass(kw_only=True)
@@ -125,8 +137,9 @@ class XmlActuator(Actuator[XmlActuatorCfg]):
   def _find_actuator_for_target(
     self, spec: mujoco.MjSpec, target_name: str
   ) -> mujoco.MjsActuator | None:
-    """Find an actuator that targets the given target."""
+    """Find an actuator that targets the given target and transmission type."""
+    expected_trntype = _TRANSMISSION_TYPE_MAP[self.cfg.transmission_type]
     for actuator in spec.actuators:
-      if actuator.target == target_name:
+      if actuator.target == target_name and actuator.trntype == expected_trntype:
         return actuator
     return None
