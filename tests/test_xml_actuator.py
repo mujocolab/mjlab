@@ -5,6 +5,7 @@ import pytest
 from conftest import get_test_device
 
 from mjlab.actuator import XmlActuator, XmlActuatorCfg
+from mjlab.actuator.actuator import TransmissionType
 from mjlab.entity import Entity, EntityArticulationInfoCfg, EntityCfg
 from mjlab.envs import ManagerBasedRlEnv, ManagerBasedRlEnvCfg, mdp
 from mjlab.managers.observation_manager import ObservationGroupCfg, ObservationTermCfg
@@ -172,6 +173,107 @@ def test_xml_actuator_auto_detection_rejects_general_actuator():
       spec_fn=lambda: mujoco.MjSpec.from_string(ROBOT_XML_GENERAL_ACTUATOR),
       articulation=EntityArticulationInfoCfg(
         actuators=(XmlActuatorCfg(target_names_expr=("joint1",)),)
+      ),
+    )
+    entity = Entity(cfg)
+    entity.compile()
+
+
+# Robot where a joint and a fixed tendon share the same name, with different XML
+# actuator types on each transmission.
+ROBOT_XML_COLLIDING_TARGET_NAMES = """
+<mujoco>
+  <worldbody>
+    <body name="base" pos="0 0 1">
+      <freejoint name="free_joint"/>
+      <geom name="base_geom" type="box" size="0.2 0.2 0.1" mass="1.0"/>
+      <body name="link1" pos="0 0 0">
+        <joint name="shared" type="hinge" axis="0 0 1" range="-1.57 1.57"/>
+        <geom name="link1_geom" type="box" size="0.1 0.1 0.1" mass="0.1"/>
+      </body>
+    </body>
+  </worldbody>
+  <tendon>
+    <fixed name="shared">
+      <joint joint="shared" coef="1.0"/>
+    </fixed>
+  </tendon>
+  <actuator>
+    <motor name="joint_motor" joint="shared" gear="1.0"/>
+    <position name="tendon_pos" tendon="shared" kp="50.0"/>
+  </actuator>
+</mujoco>
+"""
+
+
+def test_xml_actuator_matches_transmission_type_when_names_collide():
+  """XmlActuator binds to the actuator matching its transmission_type."""
+  cfg = EntityCfg(
+    spec_fn=lambda: mujoco.MjSpec.from_string(ROBOT_XML_COLLIDING_TARGET_NAMES),
+    articulation=EntityArticulationInfoCfg(
+      actuators=(
+        XmlActuatorCfg(
+          target_names_expr=("shared",),
+          transmission_type=TransmissionType.JOINT,
+        ),
+        XmlActuatorCfg(
+          target_names_expr=("shared",),
+          transmission_type=TransmissionType.TENDON,
+        ),
+      )
+    ),
+  )
+  entity = Entity(cfg)
+  entity.compile()
+
+  assert len(entity._actuators) == 2
+  joint_act, tendon_act = entity._actuators
+  assert isinstance(joint_act, XmlActuator)
+  assert isinstance(tendon_act, XmlActuator)
+  assert joint_act.transmission_type == TransmissionType.JOINT
+  assert joint_act.command_field == "effort"
+  assert joint_act._mjs_actuators[0].name == "joint_motor"
+  assert tendon_act.transmission_type == TransmissionType.TENDON
+  assert tendon_act.command_field == "position"
+  assert tendon_act._mjs_actuators[0].name == "tendon_pos"
+
+
+def test_xml_actuator_does_not_match_other_transmission_type():
+  """XmlActuator rejects targets that only have actuators of another transmission type."""
+  xml_tendon_only = """
+  <mujoco>
+    <worldbody>
+      <body name="base" pos="0 0 1">
+        <freejoint name="free_joint"/>
+        <geom name="base_geom" type="box" size="0.2 0.2 0.1" mass="1.0"/>
+        <body name="link1" pos="0 0 0">
+          <joint name="shared" type="hinge" axis="0 0 1" range="-1.57 1.57"/>
+          <geom name="link1_geom" type="box" size="0.1 0.1 0.1" mass="0.1"/>
+        </body>
+      </body>
+    </worldbody>
+    <tendon>
+      <fixed name="shared">
+        <joint joint="shared" coef="1.0"/>
+      </fixed>
+    </tendon>
+    <actuator>
+      <position name="tendon_pos" tendon="shared" kp="50.0"/>
+    </actuator>
+  </mujoco>
+  """
+  with pytest.raises(
+    ValueError, match="No XML actuators found for any targets matching the patterns"
+  ):
+    cfg = EntityCfg(
+      spec_fn=lambda: mujoco.MjSpec.from_string(xml_tendon_only),
+      articulation=EntityArticulationInfoCfg(
+        actuators=(
+          XmlActuatorCfg(
+            target_names_expr=("shared",),
+            transmission_type=TransmissionType.JOINT,
+          ),
+        )
       ),
     )
     entity = Entity(cfg)
