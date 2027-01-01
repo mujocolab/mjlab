@@ -107,6 +107,8 @@ Changed
 Fixed
 ^^^^^
 
+- ``dr.geom_size`` now validates that all targeted geoms are primitive types
+  before mutating ``geom_size``, preventing partial state corruption on error.
 - Joint actions now respect ``BaseActionCfg.preserve_order``.
 - Actions now only select targets driven by an actuator of their transmission type.
 - ``project_points()`` now keeps the leading dimension for a batch of one and

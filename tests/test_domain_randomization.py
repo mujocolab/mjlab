@@ -1561,6 +1561,47 @@ def test_geom_size_string_ranges_recompute_only_matched_geoms(device):
   assert torch.equal(env.sim.model.geom_rbound[:, floor_id], floor_rbound)
 
 
+def test_geom_size_validates_primitive_types_before_writing(device):
+  """Rejecting non-primitive geoms must not leave geom_size mutated."""
+  PLANE_XML = """
+<mujoco>
+  <worldbody>
+    <geom name="floor" type="plane" size="5 5 0.1"/>
+    <body name="base" pos="0 0 1">
+      <freejoint name="free_joint"/>
+      <geom name="box_geom" type="box" size="0.1 0.1 0.1" mass="1.0"/>
+    </body>
+  </worldbody>
+</mujoco>
+"""
+  entity_cfg = EntityCfg(spec_fn=lambda: mujoco.MjSpec.from_string(PLANE_XML))
+  scene_cfg = SceneCfg(num_envs=2, entities={"robot": entity_cfg})
+  scene = Scene(scene_cfg, device)
+  model = scene.compile()
+  sim = Simulation(num_envs=2, cfg=SimulationCfg(), model=model, device=device)
+  scene.initialize(model, sim.model, sim.data)
+  sim.expand_model_fields(("geom_size", "geom_rbound", "geom_aabb"))
+  env = Env(scene, sim, device)
+  robot = env.scene["robot"]
+  box_id = robot.indexing.geom_ids[robot.geom_names.index("box_geom")]
+  floor_id = robot.indexing.geom_ids[robot.geom_names.index("floor")]
+  before = env.sim.model.geom_size.clone()
+
+  mixed_cfg = SceneEntityCfg("robot", geom_names=("box_geom", "floor"))
+  mixed_cfg.resolve(env.scene)
+  with pytest.raises(ValueError, match="unsupported types"):
+    dr.geom_size(env, env_ids=None, ranges=(1.5, 1.5), asset_cfg=mixed_cfg)
+  assert torch.equal(env.sim.model.geom_size[:, box_id], before[:, box_id])
+  assert torch.equal(env.sim.model.geom_size[:, floor_id], before[:, floor_id])
+
+  with pytest.raises(ValueError, match="unsupported types"):
+    dr.geom_size(
+      env, env_ids=None, ranges={"box_geom": (1.5, 1.5), "floor": (1.5, 1.5)}
+    )
+  assert torch.equal(env.sim.model.geom_size[:, box_id], before[:, box_id])
+  assert torch.equal(env.sim.model.geom_size[:, floor_id], before[:, floor_id])
+
+
 # Tendon DR tests.
 
 TENDON_XML = """
