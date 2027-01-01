@@ -517,6 +517,51 @@ def test_subtree_mode_contacts(device):
   assert torch.any(data.found > 0)
 
 
+def test_secondary_subtree_regex_resolves_against_entity(device):
+  """Secondary subtree regex resolves against the entity's bodies."""
+  sensor_cfg = ContactSensorCfg(
+    name="subtree_secondary_regex",
+    primary=ContactMatch(mode="geom", pattern="ground_geom", entity="biped"),
+    secondary=ContactMatch(mode="subtree", pattern="left_.*", entity="biped"),
+    fields=("found",),
+  )
+
+  scene, _ = create_scene_with_sensor(BIPED_XML, "biped", sensor_cfg, device)
+  sensor = scene["subtree_secondary_regex"]
+  assert sensor is not None
+  spec_sensor = scene._spec.sensor("subtree_secondary_regex_ground_geom_found")
+  assert spec_sensor.refname == "biped/left_foot"
+
+
+def test_secondary_subtree_unknown_body_raises_value_error(device):
+  """Secondary subtree pattern matching no body in entity raises ValueError."""
+  sensor_cfg = ContactSensorCfg(
+    name="subtree_secondary_missing",
+    primary=ContactMatch(mode="geom", pattern="ground_geom", entity="biped"),
+    secondary=ContactMatch(mode="subtree", pattern="nonexistent_body", entity="biped"),
+    fields=("found",),
+  )
+
+  with pytest.raises(ValueError, match="Not all regular expressions are matched"):
+    create_scene_with_sensor(BIPED_XML, "biped", sensor_cfg, device)
+
+
+def test_secondary_subtree_multiple_matches_respects_policy(device):
+  """Secondary subtree pattern matching multiple bodies obeys secondary_policy."""
+  sensor_cfg = ContactSensorCfg(
+    name="subtree_secondary_multi",
+    primary=ContactMatch(mode="geom", pattern="ground_geom", entity="biped"),
+    secondary=ContactMatch(mode="subtree", pattern=".*_foot", entity="biped"),
+    secondary_policy="error",
+    fields=("found",),
+  )
+
+  with pytest.raises(
+    ValueError, match="Secondary pattern '\\.\\*_foot' matched multiple"
+  ):
+    create_scene_with_sensor(BIPED_XML, "biped", sensor_cfg, device)
+
+
 ##
 # Air time tracking tests.
 ##

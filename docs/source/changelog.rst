@@ -107,6 +107,9 @@ Changed
 Fixed
 ^^^^^
 
+- ``ContactSensor`` now resolves ``secondary`` patterns with ``mode="subtree"``
+  against the target entity's bodies, supporting regex patterns, validation,
+  and ``secondary_policy``.
 - Joint actions now respect ``BaseActionCfg.preserve_order``.
 - Actions now only select targets driven by an actuator of their transmission type.
 - ``project_points()`` now keeps the leading dimension for a batch of one and
