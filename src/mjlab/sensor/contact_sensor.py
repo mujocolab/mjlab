@@ -582,12 +582,9 @@ class ContactSensor(Sensor[ContactData]):
       )
     ent = entities[match.entity]
 
-    if match.mode == "subtree":
-      return match.pattern
-
     if match.mode == "geom":
       _, names = ent.find_geoms(match.pattern)
-    elif match.mode == "body":
+    elif match.mode in {"body", "subtree"}:
       _, names = ent.find_bodies(match.pattern)
     else:
       raise ValueError("Secondary mode must be one of {'geom','body','subtree'}")
