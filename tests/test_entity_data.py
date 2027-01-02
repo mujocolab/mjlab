@@ -786,3 +786,63 @@ def test_geom_and_site_poses_match_mujoco(device):
     assert torch.allclose(pose_w[0, 0, :3], pos, atol=1e-5)
     # Compare rotation matrices, since q and -q are the same orientation.
     assert torch.allclose(matrix_from_quat(pose_w[0, 0, 3:]), mat, atol=1e-5)
+
+
+def test_quat_and_lin_vel_components_are_independent_and_direct(device):
+  """Quaternion and linear-velocity accessors match full poses/vels without building them."""
+  xml = """
+  <mujoco>
+    <worldbody>
+      <body name="root">
+        <freejoint/>
+        <inertial pos="0.2 0.1 -0.1" quat="0.5 0.5 0.5 0.5"
+                  mass="1" diaginertia="0.01 0.02 0.03"/>
+        <geom name="root_geom" type="box" size="0.1 0.2 0.3" pos="0.1 0 0"/>
+        <site name="root_site" pos="0 0.2 0.1" euler="20 30 40"/>
+        <body name="child" pos="0.4 0 0.2" euler="0 0 90">
+          <inertial pos="0 0.1 0.2" mass="0.5" diaginertia="0.01 0.01 0.01"/>
+          <geom name="child_geom" type="sphere" size="0.1" pos="0 0.1 0"/>
+          <site name="child_site" pos="0.2 0 0" euler="50 10 20"/>
+        </body>
+      </body>
+    </worldbody>
+  </mujoco>
+  """
+  entity = Entity(EntityCfg(spec_fn=lambda: mujoco.MjSpec.from_string(xml)))
+  entity, sim = initialize_entity_with_sim(entity, device, num_envs=2)
+  pose = torch.tensor(
+    [[1, 2, 3, 0.5, 0.5, 0.5, 0.5], [-2, 3, 4, 0.8, 0.2, -0.3, 0.4]],
+    dtype=torch.float32,
+    device=device,
+  )
+  vel = torch.tensor(
+    [[0.5, -0.4, 0.3, 1.2, -0.7, 0.9], [-0.2, 0.8, -0.6, -0.5, 1.1, -0.3]],
+    dtype=torch.float32,
+    device=device,
+  )
+  entity.write_root_link_pose_to_sim(pose)
+  entity.write_root_link_velocity_to_sim(vel)
+  sim.forward()
+
+  pairs = (
+    ("root_link_quat_w", "root_link_pose_w", (slice(None), slice(3, 7))),
+    ("root_com_quat_w", "root_com_pose_w", (slice(None), slice(3, 7))),
+    ("body_link_quat_w", "body_link_pose_w", (Ellipsis, slice(3, 7))),
+    ("body_com_quat_w", "body_com_pose_w", (Ellipsis, slice(3, 7))),
+    ("geom_quat_w", "geom_pose_w", (Ellipsis, slice(3, 7))),
+    ("site_quat_w", "site_pose_w", (Ellipsis, slice(3, 7))),
+    ("root_link_lin_vel_w", "root_link_vel_w", (slice(None), slice(0, 3))),
+    ("root_com_lin_vel_w", "root_com_vel_w", (slice(None), slice(0, 3))),
+    ("body_link_lin_vel_w", "body_link_vel_w", (Ellipsis, slice(0, 3))),
+    ("body_com_lin_vel_w", "body_com_vel_w", (Ellipsis, slice(0, 3))),
+    ("geom_lin_vel_w", "geom_vel_w", (Ellipsis, slice(0, 3))),
+    ("site_lin_vel_w", "site_vel_w", (Ellipsis, slice(0, 3))),
+  )
+  for comp_name, full_name, idx in pairs:
+    expected = getattr(entity.data, full_name)[idx]
+    actual = getattr(entity.data, comp_name)
+    torch.testing.assert_close(actual, expected)
+    # Mutating the returned tensor must not write through to simulation buffers.
+    saved = actual.clone()
+    actual.add_(100.0)
+    torch.testing.assert_close(getattr(entity.data, comp_name), saved)
