@@ -30,6 +30,22 @@ def compute_velocity_from_cvel(
   return torch.cat([lin_vel_w, ang_vel_w], dim=-1)
 
 
+def compute_linear_velocity_from_cvel(
+  pos: torch.Tensor,
+  subtree_com: torch.Tensor,
+  cvel: torch.Tensor,
+) -> torch.Tensor:
+  """Convert cvel quantities to world-frame linear velocity."""
+  return cvel[..., 3:6] - torch.cross(cvel[..., 0:3], subtree_com - pos, dim=-1)
+
+
+def _select_dim1(tensor: torch.Tensor, ids: torch.Tensor | slice) -> torch.Tensor:
+  """Select elements along dim 1, using index_select for 1-D index tensors."""
+  if isinstance(ids, torch.Tensor) and ids.ndim == 1:
+    return tensor.index_select(1, ids)
+  return tensor[:, ids]
+
+
 @dataclass
 class EntityData:
   """Data container for an entity.
@@ -257,7 +273,7 @@ class EntityData:
   def _joint_dof_field(self, field_name: str) -> torch.Tensor:
     """Return a generalized-force field sliced to this entity's joint DoFs."""
     field = getattr(self.data, field_name)
-    return field[:, self.indexing.joint_v_adr]
+    return _select_dim1(field, self.indexing.joint_v_adr)
 
   # Root properties
 
@@ -284,10 +300,11 @@ class EntityData:
   def root_com_pose_w(self) -> torch.Tensor:
     """Root center-of-mass pose in world frame. Shape (num_envs, 7)."""
     pos_w = self.data.xipos[:, self.indexing.root_body_id]
-    quat = self.data.xquat[:, self.indexing.root_body_id]
     body_iquat = self.model.body_iquat[:, self.indexing.root_body_id]
     assert body_iquat is not None
-    quat_w = quat_mul(quat, body_iquat.squeeze(1))
+    quat_w = quat_mul(
+      self.data.xquat[:, self.indexing.root_body_id], body_iquat.squeeze(1)
+    )
     return torch.cat([pos_w, quat_w], dim=-1)
 
   @property
@@ -304,25 +321,25 @@ class EntityData:
   @property
   def body_link_pose_w(self) -> torch.Tensor:
     """Body link pose in world frame. Shape (num_envs, num_bodies, 7)."""
-    pos_w = self.data.xpos[:, self.indexing.body_ids]
-    quat_w = self.data.xquat[:, self.indexing.body_ids]
+    pos_w = _select_dim1(self.data.xpos, self.indexing.body_ids)
+    quat_w = _select_dim1(self.data.xquat, self.indexing.body_ids)
     return torch.cat([pos_w, quat_w], dim=-1)
 
   @property
   def body_link_vel_w(self) -> torch.Tensor:
     """Body link velocity in world frame. Shape (num_envs, num_bodies, 6)."""
     # NOTE: Equivalent sensor is framelinvel/frameangvel with objtype="xbody".
-    pos = self.data.xpos[:, self.indexing.body_ids]  # (num_envs, num_bodies, 3)
+    pos = _select_dim1(self.data.xpos, self.indexing.body_ids)
     subtree_com = self.data.subtree_com[:, self.indexing.root_body_id]
-    cvel = self.data.cvel[:, self.indexing.body_ids]
+    cvel = _select_dim1(self.data.cvel, self.indexing.body_ids)
     return compute_velocity_from_cvel(pos, subtree_com.unsqueeze(1), cvel)
 
   @property
   def body_com_pose_w(self) -> torch.Tensor:
     """Body center-of-mass pose in world frame. Shape (num_envs, num_bodies, 7)."""
-    pos_w = self.data.xipos[:, self.indexing.body_ids]
-    quat = self.data.xquat[:, self.indexing.body_ids]
-    body_iquat = self.model.body_iquat[:, self.indexing.body_ids]
+    pos_w = _select_dim1(self.data.xipos, self.indexing.body_ids)
+    quat = _select_dim1(self.data.xquat, self.indexing.body_ids)
+    body_iquat = _select_dim1(self.model.body_iquat, self.indexing.body_ids)
     quat_w = quat_mul(quat, body_iquat)
     return torch.cat([pos_w, quat_w], dim=-1)
 
@@ -330,32 +347,32 @@ class EntityData:
   def body_com_vel_w(self) -> torch.Tensor:
     """Body center-of-mass velocity in world frame. Shape (num_envs, num_bodies, 6)."""
     # NOTE: Equivalent sensor is framelinvel/frameangvel with objtype="body".
-    pos = self.data.xipos[:, self.indexing.body_ids]
+    pos = _select_dim1(self.data.xipos, self.indexing.body_ids)
     subtree_com = self.data.subtree_com[:, self.indexing.root_body_id]
-    cvel = self.data.cvel[:, self.indexing.body_ids]
+    cvel = _select_dim1(self.data.cvel, self.indexing.body_ids)
     return compute_velocity_from_cvel(pos, subtree_com.unsqueeze(1), cvel)
 
   @property
   def body_external_wrench(self) -> torch.Tensor:
     """Body external wrench in world frame. Shape (num_envs, num_bodies, 6)."""
-    return self.data.xfrc_applied[:, self.indexing.body_ids]
+    return _select_dim1(self.data.xfrc_applied, self.indexing.body_ids)
 
   # Geom properties
 
   @property
   def geom_pose_w(self) -> torch.Tensor:
     """Geom pose in world frame. Shape (num_envs, num_geoms, 7)."""
-    pos_w = self.data.geom_xpos[:, self.indexing.geom_ids]
-    quat_w = self.data.geom_xquat[:, self.indexing.geom_ids]
+    pos_w = _select_dim1(self.data.geom_xpos, self.indexing.geom_ids)
+    quat_w = _select_dim1(self.data.geom_xquat, self.indexing.geom_ids)
     return torch.cat([pos_w, quat_w], dim=-1)
 
   @property
   def geom_vel_w(self) -> torch.Tensor:
     """Geom velocity in world frame. Shape (num_envs, num_geoms, 6)."""
-    pos = self.data.geom_xpos[:, self.indexing.geom_ids]
+    pos = _select_dim1(self.data.geom_xpos, self.indexing.geom_ids)
     body_ids = self.model.geom_bodyid[self.indexing.geom_ids]  # (num_geoms,)
     subtree_com = self.data.subtree_com[:, self.indexing.root_body_id]
-    cvel = self.data.cvel[:, body_ids]
+    cvel = _select_dim1(self.data.cvel, body_ids)
     return compute_velocity_from_cvel(pos, subtree_com.unsqueeze(1), cvel)
 
   # Site properties
@@ -363,17 +380,17 @@ class EntityData:
   @property
   def site_pose_w(self) -> torch.Tensor:
     """Site pose in world frame. Shape (num_envs, num_sites, 7)."""
-    pos_w = self.data.site_xpos[:, self.indexing.site_ids]
-    quat_w = self.data.site_xquat[:, self.indexing.site_ids]
+    pos_w = _select_dim1(self.data.site_xpos, self.indexing.site_ids)
+    quat_w = _select_dim1(self.data.site_xquat, self.indexing.site_ids)
     return torch.cat([pos_w, quat_w], dim=-1)
 
   @property
   def site_vel_w(self) -> torch.Tensor:
     """Site velocity in world frame. Shape (num_envs, num_sites, 6)."""
-    pos = self.data.site_xpos[:, self.indexing.site_ids]
+    pos = _select_dim1(self.data.site_xpos, self.indexing.site_ids)
     body_ids = self.model.site_bodyid[self.indexing.site_ids]  # (num_sites,)
     subtree_com = self.data.subtree_com[:, self.indexing.root_body_id]
-    cvel = self.data.cvel[:, body_ids]
+    cvel = _select_dim1(self.data.cvel, body_ids)
     return compute_velocity_from_cvel(pos, subtree_com.unsqueeze(1), cvel)
 
   # Joint properties
@@ -381,7 +398,7 @@ class EntityData:
   @property
   def joint_pos(self) -> torch.Tensor:
     """Joint positions. Shape (num_envs, num_joints)."""
-    return self.data.qpos[:, self.indexing.joint_q_adr]
+    return _select_dim1(self.data.qpos, self.indexing.joint_q_adr)
 
   @property
   def joint_pos_biased(self) -> torch.Tensor:
@@ -391,12 +408,12 @@ class EntityData:
   @property
   def joint_vel(self) -> torch.Tensor:
     """Joint velocities. Shape (num_envs, nv)."""
-    return self.data.qvel[:, self.indexing.joint_v_adr]
+    return _select_dim1(self.data.qvel, self.indexing.joint_v_adr)
 
   @property
   def joint_acc(self) -> torch.Tensor:
     """Joint accelerations. Shape (num_envs, nv)."""
-    return self.data.qacc[:, self.indexing.joint_v_adr]
+    return _select_dim1(self.data.qacc, self.indexing.joint_v_adr)
 
   @property
   def joint_pos_limits(self) -> torch.Tensor:
@@ -419,7 +436,7 @@ class EntityData:
     # A model without joints has an empty jnt_range that Warp can't convert.
     if not self.is_articulated:
       return self.default_joint_pos_limits
-    return self.model.jnt_range[:, self.indexing.joint_ids]
+    return _select_dim1(self.model.jnt_range, self.indexing.joint_ids)
 
   def _unlimited_to_inf(self, limits: torch.Tensor) -> torch.Tensor:
     # Unlimited joints have jnt_range [0, 0] in MuJoCo; widen them so clamps are
@@ -433,12 +450,12 @@ class EntityData:
   @property
   def tendon_len(self) -> torch.Tensor:
     """Tendon lengths. Shape (num_envs, num_tendons)."""
-    return self.data.ten_length[:, self.indexing.tendon_ids]
+    return _select_dim1(self.data.ten_length, self.indexing.tendon_ids)
 
   @property
   def tendon_vel(self) -> torch.Tensor:
     """Tendon velocities. Shape (num_envs, num_tendons)."""
-    return self.data.ten_velocity[:, self.indexing.tendon_ids]
+    return _select_dim1(self.data.ten_velocity, self.indexing.tendon_ids)
 
   # Generalized forces
 
@@ -457,7 +474,7 @@ class EntityData:
     This is not the same as joint-space generalized force. Use ``qfrc_actuator`` for
     the actuator contribution projected into DoF space.
     """
-    return self.data.actuator_force[:, self.indexing.ctrl_ids]
+    return _select_dim1(self.data.actuator_force, self.indexing.ctrl_ids)
 
   @property
   def qfrc_actuator(self) -> torch.Tensor:
@@ -500,12 +517,15 @@ class EntityData:
   @property
   def root_link_quat_w(self) -> torch.Tensor:
     """Root link quaternion in world frame. Shape (num_envs, 4)."""
-    return self.root_link_pose_w[:, 3:7]
+    return self.data.xquat[:, self.indexing.root_body_id].clone()
 
   @property
   def root_link_lin_vel_w(self) -> torch.Tensor:
     """Root link linear velocity in world frame. Shape (num_envs, 3)."""
-    return self.root_link_vel_w[:, 0:3]
+    pos = self.data.xpos[:, self.indexing.root_body_id]
+    subtree_com = self.data.subtree_com[:, self.indexing.root_body_id]
+    cvel = self.data.cvel[:, self.indexing.root_body_id]
+    return compute_linear_velocity_from_cvel(pos, subtree_com, cvel)
 
   @property
   def root_link_ang_vel_w(self) -> torch.Tensor:
@@ -520,12 +540,19 @@ class EntityData:
   @property
   def root_com_quat_w(self) -> torch.Tensor:
     """Root COM quaternion in world frame. Shape (num_envs, 4)."""
-    return self.root_com_pose_w[:, 3:7]
+    body_iquat = self.model.body_iquat[:, self.indexing.root_body_id]
+    assert body_iquat is not None
+    return quat_mul(
+      self.data.xquat[:, self.indexing.root_body_id], body_iquat.squeeze(1)
+    )
 
   @property
   def root_com_lin_vel_w(self) -> torch.Tensor:
     """Root COM linear velocity in world frame. Shape (num_envs, 3)."""
-    return self.root_com_vel_w[:, 0:3]
+    pos = self.data.xipos[:, self.indexing.root_body_id]
+    subtree_com = self.data.subtree_com[:, self.indexing.root_body_id]
+    cvel = self.data.cvel[:, self.indexing.root_body_id]
+    return compute_linear_velocity_from_cvel(pos, subtree_com, cvel)
 
   @property
   def root_com_ang_vel_w(self) -> torch.Tensor:
@@ -536,43 +563,51 @@ class EntityData:
   @property
   def body_link_pos_w(self) -> torch.Tensor:
     """Body link positions in world frame. Shape (num_envs, num_bodies, 3)."""
-    return self.data.xpos[:, self.indexing.body_ids]
+    return _select_dim1(self.data.xpos, self.indexing.body_ids)
 
   @property
   def body_link_quat_w(self) -> torch.Tensor:
     """Body link quaternions in world frame. Shape (num_envs, num_bodies, 4)."""
-    return self.body_link_pose_w[..., 3:7]
+    return _select_dim1(self.data.xquat, self.indexing.body_ids)
 
   @property
   def body_link_lin_vel_w(self) -> torch.Tensor:
     """Body link linear velocities in world frame. Shape (num_envs, num_bodies, 3)."""
-    return self.body_link_vel_w[..., 0:3]
+    pos = _select_dim1(self.data.xpos, self.indexing.body_ids)
+    subtree_com = self.data.subtree_com[:, self.indexing.root_body_id]
+    cvel = _select_dim1(self.data.cvel, self.indexing.body_ids)
+    return compute_linear_velocity_from_cvel(pos, subtree_com.unsqueeze(1), cvel)
 
   @property
   def body_link_ang_vel_w(self) -> torch.Tensor:
     """Body link angular velocities in world frame. Shape (num_envs, num_bodies, 3)."""
-    return self.data.cvel[:, self.indexing.body_ids, 0:3]
+    return _select_dim1(self.data.cvel, self.indexing.body_ids)[..., 0:3]
 
   @property
   def body_com_pos_w(self) -> torch.Tensor:
     """Body COM positions in world frame. Shape (num_envs, num_bodies, 3)."""
-    return self.data.xipos[:, self.indexing.body_ids]
+    return _select_dim1(self.data.xipos, self.indexing.body_ids)
 
   @property
   def body_com_quat_w(self) -> torch.Tensor:
     """Body COM quaternions in world frame. Shape (num_envs, num_bodies, 4)."""
-    return self.body_com_pose_w[..., 3:7]
+    quat = _select_dim1(self.data.xquat, self.indexing.body_ids)
+    body_iquat = _select_dim1(self.model.body_iquat, self.indexing.body_ids)
+    return quat_mul(quat, body_iquat)
 
   @property
   def body_com_lin_vel_w(self) -> torch.Tensor:
     """Body COM linear velocities in world frame. Shape (num_envs, num_bodies, 3)."""
-    return self.body_com_vel_w[..., 0:3]
+    pos = _select_dim1(self.data.xipos, self.indexing.body_ids)
+    subtree_com = self.data.subtree_com[:, self.indexing.root_body_id]
+    cvel = _select_dim1(self.data.cvel, self.indexing.body_ids)
+    return compute_linear_velocity_from_cvel(pos, subtree_com.unsqueeze(1), cvel)
 
   @property
   def body_com_ang_vel_w(self) -> torch.Tensor:
     """Body COM angular velocities in world frame. Shape (num_envs, num_bodies, 3)."""
     # Angular velocity is the same for link and COM frames.
-    return self.data.cvel[:, self.indexing.body_ids, 0:3]
+    return _select_dim1(self.data.cvel, self.indexing.body_ids)[..., 0:3]
 
   @property
   def body_external_force(self) -> torch.Tensor:
@@ -587,44 +622,52 @@ class EntityData:
   @property
   def geom_pos_w(self) -> torch.Tensor:
     """Geom positions in world frame. Shape (num_envs, num_geoms, 3)."""
-    return self.data.geom_xpos[:, self.indexing.geom_ids]
+    return _select_dim1(self.data.geom_xpos, self.indexing.geom_ids)
 
   @property
   def geom_quat_w(self) -> torch.Tensor:
     """Geom quaternions in world frame. Shape (num_envs, num_geoms, 4)."""
-    return self.geom_pose_w[..., 3:7]
+    return _select_dim1(self.data.geom_xquat, self.indexing.geom_ids)
 
   @property
   def geom_lin_vel_w(self) -> torch.Tensor:
     """Geom linear velocities in world frame. Shape (num_envs, num_geoms, 3)."""
-    return self.geom_vel_w[..., 0:3]
+    pos = _select_dim1(self.data.geom_xpos, self.indexing.geom_ids)
+    body_ids = self.model.geom_bodyid[self.indexing.geom_ids]
+    subtree_com = self.data.subtree_com[:, self.indexing.root_body_id]
+    cvel = _select_dim1(self.data.cvel, body_ids)
+    return compute_linear_velocity_from_cvel(pos, subtree_com.unsqueeze(1), cvel)
 
   @property
   def geom_ang_vel_w(self) -> torch.Tensor:
     """Geom angular velocities in world frame. Shape (num_envs, num_geoms, 3)."""
     body_ids = self.model.geom_bodyid[self.indexing.geom_ids]
-    return self.data.cvel[:, body_ids, 0:3]
+    return _select_dim1(self.data.cvel, body_ids)[..., 0:3]
 
   @property
   def site_pos_w(self) -> torch.Tensor:
     """Site positions in world frame. Shape (num_envs, num_sites, 3)."""
-    return self.data.site_xpos[:, self.indexing.site_ids]
+    return _select_dim1(self.data.site_xpos, self.indexing.site_ids)
 
   @property
   def site_quat_w(self) -> torch.Tensor:
     """Site quaternions in world frame. Shape (num_envs, num_sites, 4)."""
-    return self.site_pose_w[..., 3:7]
+    return _select_dim1(self.data.site_xquat, self.indexing.site_ids)
 
   @property
   def site_lin_vel_w(self) -> torch.Tensor:
     """Site linear velocities in world frame. Shape (num_envs, num_sites, 3)."""
-    return self.site_vel_w[..., 0:3]
+    pos = _select_dim1(self.data.site_xpos, self.indexing.site_ids)
+    body_ids = self.model.site_bodyid[self.indexing.site_ids]
+    subtree_com = self.data.subtree_com[:, self.indexing.root_body_id]
+    cvel = _select_dim1(self.data.cvel, body_ids)
+    return compute_linear_velocity_from_cvel(pos, subtree_com.unsqueeze(1), cvel)
 
   @property
   def site_ang_vel_w(self) -> torch.Tensor:
     """Site angular velocities in world frame. Shape (num_envs, num_sites, 3)."""
     body_ids = self.model.site_bodyid[self.indexing.site_ids]
-    return self.data.cvel[:, body_ids, 0:3]
+    return _select_dim1(self.data.cvel, body_ids)[..., 0:3]
 
   # Derived properties.
 
