@@ -246,6 +246,10 @@ Fixed
 - ``train`` now falls back to the CPU with a warning when no CUDA GPU is found, e.g.
   on macOS. Previously the default ``--gpu-ids "[0]"`` raised an ``IndexError``
   unless ``--gpu-ids None`` was passed.
+- Viser ghost meshes now invalidate cached geometry when geom properties change,
+  prune garbage-collected models to prevent address-reuse collisions, preserve
+  per-instance and live-updated opacities across ghosts and debug primitives, and
+  read ghost body quaternions directly from ``MjData.xquat``.
 
 Version 1.6.0 (August 8, 2026)
 ------------------------------

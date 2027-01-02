@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import weakref
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple, cast
@@ -110,11 +111,17 @@ class _BatchedPrimitive:
     scales: np.ndarray,
     colors: np.ndarray,
     opacity: float = 1.0,
+    opacities: np.ndarray | None = None,
   ) -> None:
     """Create or update the batched mesh handle."""
     if self.mesh is None:
       self.mesh = self.mesh_factory()
 
+    batched_opacities = (
+      np.asarray(opacities, dtype=np.float32)
+      if opacities is not None
+      else np.full(len(positions), opacity, dtype=np.float32)
+    )
     needs_recreation = self.handle is None or len(positions) != len(
       self.handle.batched_positions
     )
@@ -128,7 +135,7 @@ class _BatchedPrimitive:
         batched_positions=positions,
         batched_scales=scales,
         batched_colors=colors,
-        opacity=opacity,
+        batched_opacities=batched_opacities,
         cast_shadow=False,
         receive_shadow=False,
       )
@@ -138,6 +145,7 @@ class _BatchedPrimitive:
       self.handle.batched_wxyzs = wxyzs
       self.handle.batched_scales = scales
       self.handle.batched_colors = colors
+      self.handle.batched_opacities = batched_opacities
 
 
 class _VariantKey(NamedTuple):
@@ -320,7 +328,10 @@ class MjlabViserScene(ViserMujocoScene, DebugVisualizer):
 
     # Ghost mesh state.
     self._ghost_handles: dict[tuple[int, int], viser.BatchedMeshHandle] = {}
-    self._ghost_meshes: dict[int, dict[int, trimesh.Trimesh]] = {}
+    self._ghost_meshes: dict[
+      int, dict[int, tuple[tuple[object, ...], trimesh.Trimesh]]
+    ] = {}
+    self._ghost_model_refs: dict[int, weakref.ref[mujoco.MjModel]] = {}
 
     # MjData used for ghost forward kinematics.
     self._viz_data = mujoco.MjData(mj_model)
@@ -1134,6 +1145,7 @@ class MjlabViserScene(ViserMujocoScene, DebugVisualizer):
     head_wxyz = np.zeros((n, 4), dtype=np.float32)
     head_scale = np.zeros((n, 3), dtype=np.float32)
     head_col = np.zeros((n, 3), dtype=np.uint8)
+    opacities = np.empty(n, dtype=np.float32)
 
     for i, (start, end, color, width) in enumerate(self._queued_arrows):
       s = start + self._scene_offset
@@ -1154,6 +1166,7 @@ class MjlabViserScene(ViserMujocoScene, DebugVisualizer):
       head_wxyz[i] = q
       head_scale[i] = [width, width, 0.2 * length]
       head_col[i] = c
+      opacities[i] = color[3]
 
     self._arrow_shafts.sync(
       self.server,
@@ -1162,6 +1175,7 @@ class MjlabViserScene(ViserMujocoScene, DebugVisualizer):
       shaft_wxyz,
       shaft_scale,
       shaft_col,
+      opacities=opacities,
     )
     self._arrow_heads.sync(
       self.server,
@@ -1170,6 +1184,7 @@ class MjlabViserScene(ViserMujocoScene, DebugVisualizer):
       head_wxyz,
       head_scale,
       head_col,
+      opacities=opacities,
     )
 
   def _sync_simple_primitives(self) -> None:
@@ -1187,12 +1202,12 @@ class MjlabViserScene(ViserMujocoScene, DebugVisualizer):
     wxyzs = np.tile(_IDENTITY_QUAT, (n, 1)).astype(np.float32)
     scales = np.zeros((n, 3), dtype=np.float32)
     colors = np.zeros((n, 3), dtype=np.uint8)
-    opacity = 1.0
+    opacities = np.empty(n, dtype=np.float32)
     for i, (center, radius, color) in enumerate(self._queued_spheres):
       positions[i] = center + self._scene_offset
       scales[i] = radius
       colors[i] = _color_uint8(color)
-      opacity = color[3]
+      opacities[i] = color[3]
     self._spheres.sync(
       self.server,
       self.env_idx,
@@ -1200,7 +1215,7 @@ class MjlabViserScene(ViserMujocoScene, DebugVisualizer):
       wxyzs,
       scales,
       colors,
-      opacity,
+      opacities=opacities,
     )
 
   def _sync_cylinders(self) -> None:
@@ -1212,7 +1227,7 @@ class MjlabViserScene(ViserMujocoScene, DebugVisualizer):
     wxyzs = np.zeros((n, 4), dtype=np.float32)
     scales = np.zeros((n, 3), dtype=np.float32)
     colors = np.zeros((n, 3), dtype=np.uint8)
-    opacity = 1.0
+    opacities = np.empty(n, dtype=np.float32)
     for i, (start, end, radius, color) in enumerate(self._queued_cylinders):
       s = start + self._scene_offset
       e = end + self._scene_offset
@@ -1226,7 +1241,7 @@ class MjlabViserScene(ViserMujocoScene, DebugVisualizer):
         wxyzs[i] = _rotation_quat(_Z_AXIS, d / length)
         scales[i] = [radius, radius, length]
       colors[i] = _color_uint8(color)
-      opacity = color[3]
+      opacities[i] = color[3]
     self._cylinders.sync(
       self.server,
       self.env_idx,
@@ -1234,7 +1249,7 @@ class MjlabViserScene(ViserMujocoScene, DebugVisualizer):
       wxyzs,
       scales,
       colors,
-      opacity,
+      opacities=opacities,
     )
 
   def _sync_ellipsoids(self) -> None:
@@ -1246,13 +1261,13 @@ class MjlabViserScene(ViserMujocoScene, DebugVisualizer):
     wxyzs = np.zeros((n, 4), dtype=np.float32)
     scales = np.zeros((n, 3), dtype=np.float32)
     colors = np.zeros((n, 3), dtype=np.uint8)
-    opacity = 1.0
+    opacities = np.empty(n, dtype=np.float32)
     for i, (center, size, mat, color) in enumerate(self._queued_ellipsoids):
       positions[i] = center + self._scene_offset
       wxyzs[i] = vtf.SO3.from_matrix(mat).wxyz
       scales[i] = size
       colors[i] = _color_uint8(color)
-      opacity = color[3]
+      opacities[i] = color[3]
     self._ellipsoids.sync(
       self.server,
       self.env_idx,
@@ -1260,7 +1275,7 @@ class MjlabViserScene(ViserMujocoScene, DebugVisualizer):
       wxyzs,
       scales,
       colors,
-      opacity,
+      opacities=opacities,
     )
 
   def _sync_boxes(self) -> None:
@@ -1272,13 +1287,13 @@ class MjlabViserScene(ViserMujocoScene, DebugVisualizer):
     wxyzs = np.zeros((n, 4), dtype=np.float32)
     scales = np.zeros((n, 3), dtype=np.float32)
     colors = np.zeros((n, 3), dtype=np.uint8)
-    opacity = 1.0
+    opacities = np.empty(n, dtype=np.float32)
     for i, (center, size, mat, color) in enumerate(self._queued_boxes):
       positions[i] = center + self._scene_offset
       wxyzs[i] = vtf.SO3.from_matrix(mat).wxyz
       scales[i] = size
       colors[i] = _color_uint8(color)
-      opacity = color[3]
+      opacities[i] = color[3]
     self._boxes.sync(
       self.server,
       self.env_idx,
@@ -1286,7 +1301,7 @@ class MjlabViserScene(ViserMujocoScene, DebugVisualizer):
       wxyzs,
       scales,
       colors,
-      opacity,
+      opacities=opacities,
     )
 
   def _sync_ghosts(self) -> None:
@@ -1296,15 +1311,32 @@ class MjlabViserScene(ViserMujocoScene, DebugVisualizer):
         handle.visible = False
       return
 
+    # Prune cached meshes for models that have been garbage-collected.
+    dead_model_ids = [
+      mid for mid, ref in self._ghost_model_refs.items() if ref() is None
+    ]
+    for mid in dead_model_ids:
+      self._ghost_model_refs.pop(mid, None)
+      self._ghost_meshes.pop(mid, None)
+
     body_data: dict[
       tuple[int, int],
-      list[tuple[np.ndarray, np.ndarray, np.ndarray]],
+      list[tuple[np.ndarray, np.ndarray, np.ndarray, float]],
     ] = {}
-    alpha_by_model: dict[int, float] = {}
+    rebuilt_keys: set[tuple[int, int]] = set()
+    seen_models: set[int] = set()
 
     for qpos, model, mocap_pos, mocap_quat, alpha, _label in self._queued_ghosts:
       model_id = id(model)
-      alpha_by_model[model_id] = alpha
+      if model_id not in seen_models:
+        seen_models.add(model_id)
+        prev_ref = self._ghost_model_refs.get(model_id)
+        if prev_ref is not None and prev_ref() is not model:
+          # Address was reused after GC of an earlier MjModel: drop stale state.
+          self._ghost_meshes.pop(model_id, None)
+          for stale_key in [k for k in self._ghost_handles if k[0] == model_id]:
+            self._ghost_handles.pop(stale_key).remove()
+        self._ghost_model_refs[model_id] = weakref.ref(model)
 
       # Forward kinematics on the visualization-only MjData.
       self._viz_data.qpos[:] = qpos
@@ -1334,15 +1366,18 @@ class MjlabViserScene(ViserMujocoScene, DebugVisualizer):
         key = (model_id, bid)
         body_data.setdefault(key, []).append(
           (
-            (self._viz_data.xpos[bid] + self._scene_offset).copy(),
-            vtf.SO3.from_matrix(self._viz_data.xmat[bid].reshape(3, 3)).wxyz.copy(),
+            (self._viz_data.xpos[bid] + self._scene_offset).astype(np.float32),
+            self._viz_data.xquat[bid].astype(np.float32),
             (model.geom_rgba[bid_geom_ids[0]][:3] * 255).astype(np.uint8),
+            float(alpha),
           )
         )
 
-        # Cache combined mesh per (model, body).
+        # Cache combined mesh per (model, body), invalidating if geometry changed.
+        fp = _ghost_body_geom_fingerprint(model, bid_geom_ids)
         by_model = self._ghost_meshes.setdefault(model_id, {})
-        if bid not in by_model:
+        cached = by_model.get(bid)
+        if cached is None or cached[0] != fp:
           meshes = []
           for gid in bid_geom_ids:
             mesh = _create_geom_mesh(model, gid)
@@ -1354,26 +1389,39 @@ class MjlabViserScene(ViserMujocoScene, DebugVisualizer):
               meshes.append(mesh)
           if meshes:
             by_model[bid] = (
-              meshes[0] if len(meshes) == 1 else trimesh.util.concatenate(meshes)
+              fp,
+              meshes[0] if len(meshes) == 1 else trimesh.util.concatenate(meshes),
             )
+            rebuilt_keys.add(key)
+          else:
+            by_model.pop(bid, None)
 
     # Remove stale handles.
     for key in set(self._ghost_handles) - set(body_data):
       self._ghost_handles.pop(key).remove()
 
     # Create or update handles.
-    for (model_id, bid), transforms in body_data.items():
-      mesh = self._ghost_meshes.get(model_id, {}).get(bid)
-      if mesh is None:
+    for key, transforms in body_data.items():
+      model_id, bid = key
+      cached = self._ghost_meshes.get(model_id, {}).get(bid)
+      if cached is None:
         continue
+      mesh = cached[1]
 
       positions = np.array([t[0] for t in transforms], dtype=np.float32)
       wxyzs = np.array([t[1] for t in transforms], dtype=np.float32)
       colors = np.array([t[2] for t in transforms], dtype=np.uint8)
-      alpha = alpha_by_model.get(model_id, 0.5)
-      key = (model_id, bid)
+      opacities = np.array([t[3] for t in transforms], dtype=np.float32)
 
-      if key not in self._ghost_handles:
+      existing = self._ghost_handles.get(key)
+      needs_recreation = (
+        existing is None
+        or key in rebuilt_keys
+        or len(positions) != len(existing.batched_positions)
+      )
+      if needs_recreation:
+        if existing is not None:
+          existing.remove()
         self._ghost_handles[key] = self.server.scene.add_batched_meshes_simple(
           f"/debug/ghosts/body_{bid}_{model_id}",
           mesh.vertices,
@@ -1381,30 +1429,32 @@ class MjlabViserScene(ViserMujocoScene, DebugVisualizer):
           batched_wxyzs=wxyzs,
           batched_positions=positions,
           batched_colors=colors,
-          opacity=alpha,
+          batched_opacities=opacities,
           cast_shadow=False,
           receive_shadow=False,
         )
       else:
-        handle = self._ghost_handles[key]
-        try:
-          handle.batched_positions = positions
-          handle.batched_wxyzs = wxyzs
-          handle.batched_colors = colors
-          handle.visible = True
-        except Exception:
-          handle.remove()
-          self._ghost_handles[key] = self.server.scene.add_batched_meshes_simple(
-            f"/debug/ghosts/body_{bid}_{model_id}",
-            mesh.vertices,
-            mesh.faces,
-            batched_wxyzs=wxyzs,
-            batched_positions=positions,
-            batched_colors=colors,
-            opacity=alpha,
-            cast_shadow=False,
-            receive_shadow=False,
-          )
+        assert existing is not None
+        existing.batched_positions = positions
+        existing.batched_wxyzs = wxyzs
+        existing.batched_colors = colors
+        existing.batched_opacities = opacities
+        existing.visible = True
+
+
+def _ghost_body_geom_fingerprint(
+  model: mujoco.MjModel, geom_ids: list[int]
+) -> tuple[object, ...]:
+  return tuple(
+    (
+      int(model.geom_type[gid]),
+      int(model.geom_dataid[gid]),
+      model.geom_size[gid].tobytes(),
+      model.geom_pos[gid].tobytes(),
+      model.geom_quat[gid].tobytes(),
+    )
+    for gid in geom_ids
+  )
 
 
 # Helpers.
