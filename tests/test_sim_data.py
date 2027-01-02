@@ -93,8 +93,42 @@ def test_bridge_raises_on_setattr(mock_data, device):
 
 
 def test_bridge_caches_wrappers(mock_data):
-  """WarpBridge caches wrapper objects."""
+  """WarpBridge caches wrapper objects directly on the instance."""
   bridge = WarpBridge(mock_data)
   arr1 = bridge.arr
   arr2 = bridge.arr
   assert arr1 is arr2  # Same cached object.
+  assert "arr" in bridge.__dict__
+  # Read-only guard still blocks reassignment after caching.
+  with pytest.raises(AttributeError, match="Cannot set attribute 'arr' on WarpBridge"):
+    bridge.arr = arr2
+
+
+def test_bridge_clear_cache_rewraps_replaced_arrays(mock_data, device):
+  """clear_cache evicts bound attributes so replaced Warp arrays are re-wrapped."""
+  bridge = WarpBridge(mock_data)
+  arr1 = bridge.arr
+  with wp.ScopedDevice(device):
+    new_wp = wp.array([[5.0, 6.0], [7.0, 8.0]], dtype=wp.float32)
+  mock_data.arr = new_wp
+
+  bridge.clear_cache()
+  assert "arr" not in bridge.__dict__
+
+  arr2 = bridge.arr
+  assert arr2 is not arr1
+  assert torch.all(arr2 == torch.tensor([[5.0, 6.0], [7.0, 8.0]], device=device))
+
+
+def test_torch_array_torch_function_multi_arg_and_kwargs(device):
+  """Fast path handles single, multi-arg, and keyword torch.* calls."""
+  with wp.ScopedDevice(device):
+    a = TorchArray(wp.array([1.0, 2.0], dtype=wp.float32))
+    b = TorchArray(wp.array([3.0, 4.0], dtype=wp.float32))
+  assert torch.allclose(torch.add(a, b), torch.tensor([4.0, 6.0], device=device))
+  assert torch.allclose(
+    torch.clamp(a, min=1.5), torch.tensor([1.5, 2.0], device=device)
+  )
+  assert a.shape == (2,)
+  assert a.dtype == torch.float32
+  assert a.ndim == 1

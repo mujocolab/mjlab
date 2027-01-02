@@ -15,6 +15,8 @@ T = TypeVar("T")
 class TorchArray:
   """Warp array that behaves like a torch.Tensor with shared memory."""
 
+  __slots__ = ("_wp_array", "_tensor", "_is_cuda", "_torch_stream")
+
   def __init__(self, wp_array: wp.array[Any, Any], nworld: int | None = None) -> None:
     """Initialize the tensor proxy with a Warp array."""
     self._wp_array = wp_array
@@ -57,6 +59,22 @@ class TorchArray:
   def wp_array(self) -> wp.array[Any, Any]:
     return self._wp_array
 
+  @property
+  def shape(self) -> torch.Size:
+    return self._tensor.shape
+
+  @property
+  def dtype(self) -> torch.dtype:
+    return self._tensor.dtype
+
+  @property
+  def device(self) -> torch.device:
+    return self._tensor.device
+
+  @property
+  def ndim(self) -> int:
+    return self._tensor.ndim
+
   def __repr__(self) -> str:
     """Return string representation of the underlying tensor."""
     return repr(self._tensor)
@@ -67,8 +85,9 @@ class TorchArray:
 
   def __setitem__(self, idx: Any, value: Any) -> None:
     """Set item(s) in the tensor using standard indexing."""
-    if self._is_cuda and self._torch_stream is not None:
-      with torch.cuda.stream(self._torch_stream):
+    stream = self._torch_stream
+    if stream is not None:
+      with torch.cuda.stream(stream):
         self._tensor[idx] = value
     else:
       self._tensor[idx] = value
@@ -86,12 +105,12 @@ class TorchArray:
     kwargs: Optional[Dict[str, Any]] = None,
   ) -> Any:
     """Intercept torch.* function calls to unwrap TorchArray objects."""
-    if kwargs is None:
-      kwargs = {}
-
-    # Only intercept when at least one argument is our proxy.
-    if not any(issubclass(t, cls) for t in types):
+    if cls not in types and not any(issubclass(t, cls) for t in types):
       return NotImplemented
+
+    # Fast path for the common single-TorchArray call (e.g. torch.sum(arr)).
+    if len(args) == 1 and not kwargs and type(args[0]) is cls:
+      return func(args[0]._tensor)
 
     def _unwrap(x: Any) -> Any:
       """Unwrap TorchArray objects to their underlying tensors."""
@@ -99,6 +118,8 @@ class TorchArray:
 
     # Unwrap all TorchArray objects in args and kwargs.
     unwrapped_args = tuple(_unwrap(arg) for arg in args)
+    if kwargs is None:
+      return func(*unwrapped_args)
     unwrapped_kwargs = {k: _unwrap(v) for k, v in kwargs.items()}
 
     return func(*unwrapped_args, **unwrapped_kwargs)
@@ -201,22 +222,26 @@ class WarpBridge(Generic[T]):
 
   def __getattr__(self, name: str) -> Any:
     """Get attribute from the wrapped data, wrapping Warp arrays as TorchArray."""
-    # Check cache first to avoid recreating wrappers.
-    if name in self._wrapped_cache:
-      return self._wrapped_cache[name]
+    cache = self._wrapped_cache
+    if name in cache:
+      wrapped = cache[name]
+      object.__setattr__(self, name, wrapped)
+      return wrapped
 
     val = getattr(self._struct, name)
 
-    # Wrap Warp arrays.
+    # Wrap Warp arrays and bind onto __dict__ so subsequent reads bypass __getattr__.
     if isinstance(val, wp.array):
       wrapped = TorchArray(val, nworld=self._nworld)
-      self._wrapped_cache[name] = wrapped
+      cache[name] = wrapped
+      object.__setattr__(self, name, wrapped)
       return wrapped
 
     # Recursively wrap nested structures that contain Warp arrays.
     if _contains_warp_arrays(val):
       wrapped = WarpBridge(val, nworld=self._nworld)
-      self._wrapped_cache[name] = wrapped
+      cache[name] = wrapped
+      object.__setattr__(self, name, wrapped)
       return wrapped
 
     return val
@@ -244,4 +269,8 @@ class WarpBridge(Generic[T]):
     This should be called after operations that modify the underlying warp arrays,
     such as expand_model_fields(), to ensure the cache reflects the updated arrays.
     """
+    cache: dict[str, Any] = self._wrapped_cache
+    inst_dict = self.__dict__
+    for name in cache:
+      inst_dict.pop(name, None)
     object.__setattr__(self, "_wrapped_cache", {})
