@@ -97,6 +97,11 @@ Changed
   VOLTAGE mode rejects ``voltage_limit`` and ``slew_rate``.
 - Task runners upload exported ONNX policies through the log writer instead of
   ``wandb.save``, and name the run in the ONNX metadata after the log directory.
+- Optimized ``matrix_from_quat``, ``quat_apply``, ``quat_apply_inverse``,
+  ``euler_xyz_from_quat``, ``yaw_quat``, ``skew_symmetric_matrix``,
+  ``compute_pose_error``, ``apply_delta_pose``, and
+  ``convert_camera_frame_orientation_convention`` in ``mjlab.utils.lab_api.math``
+  to avoid redundant tensor allocations and intermediate matrix/Euler roundtrips.
 - Bumped ``rsl-rl-lib`` from 5.5.0 to 5.5.1. This removes the need for capping
   ``wandb`` below 0.29.
 
@@ -107,6 +112,12 @@ Changed
 Fixed
 ^^^^^
 
+- ``euler_xyz_from_quat``, ``skew_symmetric_matrix``, ``compute_pose_error``,
+  ``apply_delta_pose``, and ``convert_camera_frame_orientation_convention`` in
+  ``mjlab.utils.lab_api.math`` now preserve arbitrary batch dimensions ``(..., N)``,
+  ``quat_apply`` and ``quat_apply_inverse`` broadcast mismatched batch dimensions,
+  and ``euler_xyz_from_quat`` clamps ``sin_pitch`` before ``torch.asin`` for finite
+  gradients at gimbal lock.
 - Joint actions now respect ``BaseActionCfg.preserve_order``.
 - Actions now only select targets driven by an actuator of their transmission type.
 - ``project_points()`` now keeps the leading dimension for a batch of one and
