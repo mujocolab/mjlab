@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from typing import TYPE_CHECKING, cast
 
@@ -9,6 +10,7 @@ import torch
 
 from mjlab.entity import Entity, EntityIndexing
 from mjlab.managers.scene_entity_config import SceneEntityCfg
+from mjlab.sim.sim_data import TorchArray
 from mjlab.utils.lab_api.math import quat_from_euler_xyz, quat_mul
 
 from ._types import (
@@ -16,6 +18,24 @@ from ._types import (
   Operation,
   resolve_distribution,
   resolve_operation,
+)
+from ._types import (
+  abs as abs_op,
+)
+from ._types import (
+  add as add_op,
+)
+from ._types import (
+  gaussian as gaussian_dist,
+)
+from ._types import (
+  log_uniform as log_uniform_dist,
+)
+from ._types import (
+  scale as scale_op,
+)
+from ._types import (
+  uniform as uniform_dist,
 )
 
 if TYPE_CHECKING:
@@ -27,23 +47,269 @@ Ranges = (
 
 _DEFAULT_ASSET_CFG = SceneEntityCfg("robot")
 
-# Mapping from entity_type to the names attribute on Entity / SceneEntityCfg.
+# Mapping from entity_type to (names_attr, ids_attr) on Entity / SceneEntityCfg.
+_ENTITY_CFG_ATTRS: dict[str, tuple[str, str]] = {
+  "dof": ("joint_names", "joint_ids"),
+  "joint": ("joint_names", "joint_ids"),
+  "body": ("body_names", "body_ids"),
+  "geom": ("geom_names", "geom_ids"),
+  "site": ("site_names", "site_ids"),
+  "actuator": ("actuator_names", "actuator_ids"),
+  "tendon": ("tendon_names", "tendon_ids"),
+  "camera": ("camera_names", "camera_ids"),
+  "light": ("light_names", "light_ids"),
+  "material": ("material_names", "material_ids"),
+  "texture": ("texture_names", "texture_ids"),
+  "pair": ("pair_names", "pair_ids"),
+}
+
 _ENTITY_NAMES_ATTR: dict[str, str] = {
-  "dof": "joint_names",
-  "joint": "joint_names",
-  "body": "body_names",
-  "geom": "geom_names",
-  "site": "site_names",
-  "actuator": "actuator_names",
-  "tendon": "tendon_names",
-  "camera": "camera_names",
-  "light": "light_names",
-  "material": "material_names",
-  "texture": "texture_names",
-  "pair": "pair_names",
+  k: names_attr for k, (names_attr, _) in _ENTITY_CFG_ATTRS.items()
 }
 
 # Private engine.
+
+
+def _normalize_env_ids(
+  env: ManagerBasedRlEnv, env_ids: torch.Tensor | None
+) -> torch.Tensor | None:
+  """Keep ``env_ids=None`` as a sentinel for all envs to avoid arange/meshgrid."""
+  if env_ids is None:
+    return None
+  return env_ids.to(env.device, dtype=torch.int)
+
+
+def _indexing_table(
+  indexing: EntityIndexing, entity_type: str, use_address: bool
+) -> torch.Tensor:
+  match entity_type:
+    case "dof":
+      return indexing.joint_v_adr
+    case "joint" if use_address:
+      return indexing.joint_q_adr
+    case "joint":
+      return indexing.joint_ids
+    case "body":
+      return indexing.body_ids
+    case "geom":
+      return indexing.geom_ids
+    case "site":
+      return indexing.site_ids
+    case "actuator":
+      assert indexing.ctrl_ids is not None
+      return indexing.ctrl_ids
+    case "tendon":
+      return indexing.tendon_ids
+    case "camera":
+      return indexing.cam_ids
+    case "light":
+      return indexing.light_ids
+    case "material":
+      return indexing.mat_ids
+    case "texture":
+      return indexing.tex_ids
+    case "pair":
+      return indexing.pair_ids
+    case _:
+      raise ValueError(f"Unknown entity type: {entity_type}")
+
+
+def _resolve_entity_selector(
+  indexing: EntityIndexing,
+  asset_cfg: SceneEntityCfg,
+  entity_type: str,
+  use_address: bool,
+) -> tuple[slice | torch.Tensor, torch.Tensor]:
+  """Return ``(selector, written_indices)`` in model-field index space."""
+  table = _indexing_table(indexing, entity_type, use_address)
+  raw_ids = getattr(asset_cfg, _ENTITY_CFG_ATTRS[entity_type][1])
+  if isinstance(raw_ids, slice):
+    if raw_ids == slice(None):
+      return slice(None), table
+    written = table[raw_ids]
+  elif isinstance(raw_ids, torch.Tensor):
+    if raw_ids.numel() == 0:
+      return slice(0, 0), table[:0]
+    written = table.index_select(0, raw_ids.to(device=table.device, dtype=torch.long))
+  else:
+    idx_list = [int(i) for i in raw_ids]
+    if not idx_list:
+      return slice(0, 0), table[:0]
+    written = table[idx_list]
+  return written.to(torch.long), written
+
+
+def _get_entity_indices(
+  indexing: EntityIndexing,
+  asset_cfg: SceneEntityCfg,
+  entity_type: str,
+  use_address: bool,
+) -> torch.Tensor:
+  return _resolve_entity_selector(indexing, asset_cfg, entity_type, use_address)[1]
+
+
+def _selector_num_entities(selector: slice | torch.Tensor, total_entities: int) -> int:
+  if isinstance(selector, slice):
+    return len(range(*selector.indices(total_entities)))
+  return int(selector.numel())
+
+
+def _slice_field(
+  tensor: torch.Tensor,
+  env_ids: torch.Tensor | None,
+  selector: slice | torch.Tensor,
+) -> torch.Tensor:
+  """Read ``(env_ids, selector)`` slice without allocating a 2-D meshgrid."""
+  result: object
+  if env_ids is None:
+    if isinstance(selector, slice):
+      result = tensor if selector == slice(None) else tensor[:, selector]
+    else:
+      result = tensor.index_select(1, selector)
+  elif isinstance(selector, slice):
+    result = tensor[env_ids] if selector == slice(None) else tensor[env_ids, selector]
+  else:
+    result = tensor.index_select(0, env_ids).index_select(1, selector)
+  return (
+    result._tensor if isinstance(result, TorchArray) else cast(torch.Tensor, result)
+  )
+
+
+def _write_field(
+  model_field: torch.Tensor,
+  env_ids: torch.Tensor | None,
+  selector: slice | torch.Tensor,
+  value: torch.Tensor,
+  axis: int | None = None,
+) -> None:
+  """Write ``(env_ids, selector)`` slice without allocating a 2-D meshgrid."""
+  if env_ids is None:
+    if axis is None:
+      model_field[:, selector] = value
+    else:
+      model_field[:, selector, axis] = value
+    return
+  if isinstance(selector, slice):
+    if axis is None:
+      model_field[env_ids, selector] = value
+    else:
+      model_field[env_ids, selector, axis] = value
+    return
+  env_col = env_ids[:, None]
+  ent_row = selector[None, :]
+  if axis is None:
+    model_field[env_col, ent_row] = value
+  else:
+    model_field[env_col, ent_row, axis] = value
+
+
+def _sample_axis(
+  distribution: Distribution,
+  bounds: tuple[float, float],
+  shape: tuple[int, ...],
+  device: str,
+  dtype: torch.dtype,
+) -> torch.Tensor:
+  """Sample a single axis without per-call H2D bound tensors for built-in dists."""
+  lower, upper = bounds
+  if distribution is uniform_dist:
+    return torch.empty(shape, device=device, dtype=dtype).uniform_(lower, upper)
+  if distribution is log_uniform_dist:
+    return (
+      torch.empty(shape, device=device, dtype=dtype)
+      .uniform_(math.log(lower), math.log(upper))
+      .exp_()
+    )
+  if distribution is gaussian_dist:
+    return torch.randn(shape, device=device, dtype=dtype).mul_(upper).add_(lower)
+  lower_bound = torch.tensor([lower], device=device)
+  upper_bound = torch.tensor([upper], device=device)
+  return distribution.sample(lower_bound, upper_bound, shape, device)
+
+
+def _randomize_model_field_indices(
+  env: ManagerBasedRlEnv,
+  env_ids: torch.Tensor | None,
+  model_field: torch.Tensor,
+  field: str,
+  *,
+  selector: slice | torch.Tensor,
+  narrowed_ranges: tuple[float, float] | dict[int, tuple[float, float]],
+  distribution: Distribution,
+  operation: Operation,
+  axes: list[int] | None,
+  shared_random: bool,
+  default_axes: list[int] | None,
+  valid_axes: list[int] | None,
+) -> None:
+  target_axes = _determine_target_axes(
+    model_field, axes, narrowed_ranges, default_axes, valid_axes
+  )
+  axis_ranges = _prepare_axis_ranges(narrowed_ranges, target_axes, field)
+
+  n_envs = model_field.shape[0] if env_ids is None else int(env_ids.numel())
+  n_entities = _selector_num_entities(selector, model_field.shape[1])
+  is_multi_axis = model_field.ndim > 2
+  device = model_field.device.type if env.device == "cuda" else env.device
+  dtype = model_field.dtype
+
+  # Fast path for built-in operations: only read/write targeted axes and skip
+  # allocating full-field identity tensors or gathering unread fields for ``abs``.
+  if operation is abs_op or operation is scale_op or operation is add_op:
+    base_values = (
+      None
+      if operation is abs_op
+      else _select_default_values(env, field, env_ids, selector)
+    )
+    sample_shape = (n_envs, 1) if shared_random else (n_envs, n_entities)
+    for axis in target_axes:
+      rand_vals = _sample_axis(
+        distribution, axis_ranges[axis], sample_shape, device, dtype
+      )
+      if operation is abs_op:
+        val = rand_vals
+      else:
+        assert base_values is not None
+        base_axis = base_values[..., axis] if is_multi_axis else base_values
+        val = base_axis * rand_vals if operation is scale_op else base_axis + rand_vals
+      _write_field(model_field, env_ids, selector, val, axis if is_multi_axis else None)
+    return
+
+  # Generic path for user-defined custom Operation instances.
+  indexed_data = _slice_field(model_field, env_ids, selector)
+  if operation.uses_defaults:
+    base_values = _select_default_values(env, field, env_ids, selector)
+  else:
+    base_values = indexed_data
+
+  if shared_random:
+    single_entity_values = base_values[:, :1]
+    random_values = _generate_random_values(
+      distribution,
+      axis_ranges,
+      single_entity_values,
+      target_axes,
+      device,
+      operation,
+    )
+    random_values = random_values.expand_as(base_values)
+  else:
+    random_values = _generate_random_values(
+      distribution,
+      axis_ranges,
+      base_values,
+      target_axes,
+      device,
+      operation,
+    )
+
+  combined = operation.combine(base_values, random_values)
+
+  if is_multi_axis:
+    for axis in target_axes:
+      _write_field(model_field, env_ids, selector, combined[..., axis], axis)
+  else:
+    _write_field(model_field, env_ids, selector, combined)
 
 
 def _randomize_model_field(
@@ -63,10 +329,10 @@ def _randomize_model_field(
   use_address: bool = False,
 ) -> torch.Tensor:
   """Core randomization engine for model fields. Returns the written entity indices."""
-  operation = resolve_operation(operation)
-  distribution = resolve_distribution(distribution)
+  resolved_op = resolve_operation(operation)
+  resolved_dist = resolve_distribution(distribution)
 
-  # Handle string-keyed ranges: resolve each pattern and recurse.
+  # Handle string-keyed ranges: resolve each pattern within asset_cfg's selection.
   if isinstance(ranges, dict) and ranges and isinstance(next(iter(ranges)), str):
     return _randomize_with_string_ranges(
       env,
@@ -74,8 +340,8 @@ def _randomize_model_field(
       field,
       entity_type=entity_type,
       ranges=ranges,  # ty: ignore[invalid-argument-type]
-      distribution=distribution,
-      operation=operation,
+      distribution=resolved_dist,
+      operation=resolved_op,
       asset_cfg=asset_cfg,
       axes=axes,
       shared_random=shared_random,
@@ -84,68 +350,28 @@ def _randomize_model_field(
       use_address=use_address,
     )
 
-  # At this point, string-keyed ranges have been handled above.
   narrowed_ranges = cast(tuple[float, float] | dict[int, tuple[float, float]], ranges)
-
   asset = env.scene[asset_cfg.name]
-
-  if env_ids is None:
-    env_ids = torch.arange(env.num_envs, device=env.device, dtype=torch.int)
-  else:
-    env_ids = env_ids.to(env.device, dtype=torch.int)
-
-  entity_indices = _get_entity_indices(
+  env_ids_dev = _normalize_env_ids(env, env_ids)
+  selector, entity_indices = _resolve_entity_selector(
     asset.indexing, asset_cfg, entity_type, use_address
   )
-
   model_field = getattr(env.sim.model, field)
-  target_axes = _determine_target_axes(
-    model_field, axes, narrowed_ranges, default_axes, valid_axes
+
+  _randomize_model_field_indices(
+    env,
+    env_ids_dev,
+    model_field,
+    field,
+    selector=selector,
+    narrowed_ranges=narrowed_ranges,
+    distribution=resolved_dist,
+    operation=resolved_op,
+    axes=axes,
+    shared_random=shared_random,
+    default_axes=default_axes,
+    valid_axes=valid_axes,
   )
-  axis_ranges = _prepare_axis_ranges(narrowed_ranges, target_axes, field)
-
-  env_grid, entity_grid = torch.meshgrid(env_ids, entity_indices, indexing="ij")
-  indexed_data = model_field[env_grid, entity_grid]
-
-  if operation.uses_defaults:
-    base_values = _select_default_values(env, field, env_ids, entity_indices)
-  else:
-    base_values = indexed_data
-
-  if shared_random:
-    single_entity_values = base_values[:, :1]
-    random_values = _generate_random_values(
-      distribution,
-      axis_ranges,
-      single_entity_values,
-      target_axes,
-      env.device,
-      operation,
-    )
-    random_values = random_values.expand_as(base_values)
-  else:
-    random_values = _generate_random_values(
-      distribution,
-      axis_ranges,
-      base_values,
-      target_axes,
-      env.device,
-      operation,
-    )
-
-  combined = operation.combine(base_values, random_values)
-
-  # Only write back the axes we targeted. Non-target axes in ``combined`` hold the
-  # operation identity applied to ``base_values`` (e.g. ``default * 1`` for scale),
-  # so writing the full slice would clobber modifications made by earlier events
-  # that targeted different axes of the same field. We loop with an integer axis
-  # index (basic indexing) rather than a device index tensor to avoid a
-  # per-call host-to-device copy; ``target_axes`` is tiny (at most 4).
-  if combined.ndim > 2:
-    for axis in target_axes:
-      model_field[env_grid, entity_grid, axis] = combined[..., axis]
-  else:
-    model_field[env_grid, entity_grid] = combined
   return entity_indices
 
 
@@ -165,77 +391,51 @@ def _randomize_with_string_ranges(
   valid_axes: list[int] | None,
   use_address: bool,
 ) -> torch.Tensor:
-  """Resolve string-keyed ranges to entity names and recurse."""
+  """Resolve string-keyed ranges within ``asset_cfg``'s selected subset."""
   asset: Entity = env.scene[asset_cfg.name]
-  names_attr = _ENTITY_NAMES_ATTR[entity_type]
+  names_attr, ids_attr = _ENTITY_CFG_ATTRS[entity_type]
   all_names = list(getattr(asset, names_attr))
+
+  # Restrict candidate names to the subset selected by ``asset_cfg``.
+  raw_ids = getattr(asset_cfg, ids_attr)
+  if isinstance(raw_ids, slice):
+    candidate_ids = list(range(len(all_names)))[raw_ids]
+  else:
+    candidate_ids = [int(i) for i in raw_ids]
+  candidate_names = [all_names[i] for i in candidate_ids]
+
+  resolved_op = resolve_operation(operation)
+  resolved_dist = resolve_distribution(distribution)
+  env_ids_dev = _normalize_env_ids(env, env_ids)
+  model_field = getattr(env.sim.model, field)
+  table = _indexing_table(asset.indexing, entity_type, use_address)
 
   written: list[torch.Tensor] = []
   for pattern, range_val in ranges.items():
-    matched = [n for n in all_names if re.fullmatch(pattern, n)]
-    if not matched:
+    matched_ids = [i for i in candidate_ids if re.fullmatch(pattern, all_names[i])]
+    if not matched_ids:
       raise ValueError(
         f"Pattern '{pattern}' matched no {entity_type} names in "
-        f"entity '{asset_cfg.name}'. Available: {all_names}"
+        f"entity '{asset_cfg.name}'. Available: {candidate_names}"
       )
-    sub_cfg = SceneEntityCfg(asset_cfg.name)
-    setattr(sub_cfg, names_attr, tuple(matched))
-    sub_cfg.resolve(env.scene)
-    indices = _randomize_model_field(
+    written_indices = table[matched_ids]
+    selector: slice | torch.Tensor = written_indices.to(torch.long)
+    _randomize_model_field_indices(
       env,
-      env_ids,
+      env_ids_dev,
+      model_field,
       field,
-      entity_type=entity_type,
-      ranges=range_val,
-      distribution=distribution,
-      operation=operation,
-      asset_cfg=sub_cfg,
+      selector=selector,
+      narrowed_ranges=range_val,
+      distribution=resolved_dist,
+      operation=resolved_op,
       axes=axes,
       shared_random=shared_random,
       default_axes=default_axes,
       valid_axes=valid_axes,
-      use_address=use_address,
     )
-    written.append(indices)
-  return torch.cat(written)
-
-
-def _get_entity_indices(
-  indexing: EntityIndexing,
-  asset_cfg: SceneEntityCfg,
-  entity_type: str,
-  use_address: bool,
-) -> torch.Tensor:
-  match entity_type:
-    case "dof":
-      return indexing.joint_v_adr[asset_cfg.joint_ids]
-    case "joint" if use_address:
-      return indexing.joint_q_adr[asset_cfg.joint_ids]
-    case "joint":
-      return indexing.joint_ids[asset_cfg.joint_ids]
-    case "body":
-      return indexing.body_ids[asset_cfg.body_ids]
-    case "geom":
-      return indexing.geom_ids[asset_cfg.geom_ids]
-    case "site":
-      return indexing.site_ids[asset_cfg.site_ids]
-    case "actuator":
-      assert indexing.ctrl_ids is not None
-      return indexing.ctrl_ids[asset_cfg.actuator_ids]
-    case "tendon":
-      return indexing.tendon_ids[asset_cfg.tendon_ids]
-    case "camera":
-      return indexing.cam_ids[asset_cfg.camera_ids]
-    case "light":
-      return indexing.light_ids[asset_cfg.light_ids]
-    case "material":
-      return indexing.mat_ids[asset_cfg.material_ids]
-    case "texture":
-      return indexing.tex_ids[asset_cfg.texture_ids]
-    case "pair":
-      return indexing.pair_ids[asset_cfg.pair_ids]
-    case _:
-      raise ValueError(f"Unknown entity type: {entity_type}")
+    written.append(written_indices)
+  return written[0] if len(written) == 1 else torch.cat(written)
 
 
 def _determine_target_axes(
@@ -297,20 +497,14 @@ def _generate_random_values(
 ) -> torch.Tensor:
   """Generate random values for the specified axes."""
   result = operation.initialize(indexed_data)
+  is_multi_axis = indexed_data.ndim > 2
+  dtype = indexed_data.dtype
 
   for axis in target_axes:
-    lower, upper = axis_ranges[axis]
-    lower_bound = torch.tensor([lower], device=device)
-    upper_bound = torch.tensor([upper], device=device)
+    shape = (*indexed_data.shape[:-1], 1) if is_multi_axis else indexed_data.shape
+    random_vals = _sample_axis(distribution, axis_ranges[axis], shape, device, dtype)
 
-    if len(indexed_data.shape) > 2:
-      shape = (*indexed_data.shape[:-1], 1)
-    else:
-      shape = indexed_data.shape
-
-    random_vals = distribution.sample(lower_bound, upper_bound, shape, device)
-
-    if len(indexed_data.shape) > 2:
+    if is_multi_axis:
       result[..., axis] = random_vals.squeeze(-1)
     else:
       result = random_vals
@@ -334,24 +528,15 @@ def _randomize_categorical_field(
 ) -> None:
   """Core engine for categorical fields: assign each entry a value from ``pool``."""
   asset = env.scene[asset_cfg.name]
-
-  if env_ids is None:
-    env_ids = torch.arange(env.num_envs, device=env.device, dtype=torch.int)
-  else:
-    env_ids = env_ids.to(env.device, dtype=torch.int)
-
-  entity_indices = _get_entity_indices(asset.indexing, asset_cfg, entity_type, False)
-  env_grid, entity_grid = torch.meshgrid(env_ids, entity_indices, indexing="ij")
-
-  sample_shape = (env_ids.numel(), 1) if shared_random else env_grid.shape
-  pick = torch.randint(0, int(pool.numel()), sample_shape, device=env.device)
-  pick = pick.expand(env_grid.shape)
+  env_ids_dev = _normalize_env_ids(env, env_ids)
+  selector, _ = _resolve_entity_selector(asset.indexing, asset_cfg, entity_type, False)
 
   model_field = getattr(env.sim.model, field)
-  if axis is None:
-    model_field[env_grid, entity_grid] = pool[pick]
-  else:
-    model_field[env_grid, entity_grid, axis] = pool[pick]
+  n_envs = model_field.shape[0] if env_ids_dev is None else int(env_ids_dev.numel())
+  n_entities = _selector_num_entities(selector, model_field.shape[1])
+  sample_shape = (n_envs, 1) if shared_random else (n_envs, n_entities)
+  pick = torch.randint(0, int(pool.numel()), sample_shape, device=env.device)
+  _write_field(model_field, env_ids_dev, selector, pool[pick], axis=axis)
 
 
 # Quaternion helpers.
@@ -364,9 +549,7 @@ def _sample_angle(
   device: str,
 ) -> torch.Tensor:
   dist = resolve_distribution(distribution)
-  lower = torch.tensor(range_[0], device=device)
-  upper = torch.tensor(range_[1], device=device)
-  return dist.sample(lower, upper, shape, device)
+  return _sample_axis(dist, range_, shape, device, torch.float32)
 
 
 def _randomize_quat_field(
@@ -388,42 +571,30 @@ def _randomize_quat_field(
   zero and leave that rotation component unchanged.
   """
   asset = env.scene[asset_cfg.name]
-  if env_ids is None:
-    env_ids = torch.arange(env.num_envs, device=env.device, dtype=torch.int)
-  else:
-    env_ids = env_ids.to(env.device, dtype=torch.int)
-
-  entity_indices = _get_entity_indices(asset.indexing, asset_cfg, entity_type, False)
-  n_envs = len(env_ids)
-  n_entities = len(entity_indices)
-  shape = (n_envs, n_entities)
-
-  roll = _sample_angle(distribution, roll_range, shape, env.device)
-  pitch = _sample_angle(distribution, pitch_range, shape, env.device)
-  yaw = _sample_angle(distribution, yaw_range, shape, env.device)
-
-  # quat_from_euler_xyz requires 1-D inputs; reshape back after.
-  q_perturb = quat_from_euler_xyz(
-    roll.flatten(), pitch.flatten(), yaw.flatten()
-  ).reshape(n_envs, n_entities, 4)
-
-  # Expand default to (n_envs, n_entities, 4) so quat_mul shapes match.
-  q_default_exp = _select_default_values(
-    env, field, env_ids, entity_indices
-  ).contiguous()
-
-  q_new = quat_mul(q_perturb, q_default_exp)  # (n_envs, n_entities, 4)
+  env_ids_dev = _normalize_env_ids(env, env_ids)
+  selector, _ = _resolve_entity_selector(asset.indexing, asset_cfg, entity_type, False)
 
   model_field = getattr(env.sim.model, field)
-  env_grid, entity_grid = torch.meshgrid(env_ids, entity_indices, indexing="ij")
-  model_field[env_grid, entity_grid] = q_new
+  n_envs = model_field.shape[0] if env_ids_dev is None else int(env_ids_dev.numel())
+  n_entities = _selector_num_entities(selector, model_field.shape[1])
+  shape = (n_envs, n_entities)
+  device = model_field.device.type if env.device == "cuda" else env.device
+
+  roll = _sample_angle(distribution, roll_range, shape, device)
+  pitch = _sample_angle(distribution, pitch_range, shape, device)
+  yaw = _sample_angle(distribution, yaw_range, shape, device)
+
+  q_perturb = quat_from_euler_xyz(roll, pitch, yaw)
+  q_default_exp = _select_default_values(env, field, env_ids_dev, selector)
+  q_new = quat_mul(q_perturb, q_default_exp)  # (n_envs, n_entities, 4)
+  _write_field(model_field, env_ids_dev, selector, q_new)
 
 
 def _select_default_values(
   env,
   field: str,
-  env_ids: torch.Tensor,
-  entity_indices: torch.Tensor,
+  env_ids: torch.Tensor | None,
+  entity_indices: slice | torch.Tensor,
 ) -> torch.Tensor:
   """Return default model values indexed as ``(env, entity, ...)``.
 
@@ -439,8 +610,15 @@ def _select_default_values(
       f"shape {tuple(default_field.shape)}; expected leading dim "
       f"{env.num_envs}."
     )
-    env_grid, entity_grid = torch.meshgrid(env_ids, entity_indices, indexing="ij")
-    return default_field[env_grid, entity_grid]
+    return _slice_field(default_field, env_ids, entity_indices)
 
-  values = default_field[entity_indices].unsqueeze(0)
-  return values.expand((env_ids.numel(),) + values.shape[1:])
+  if isinstance(entity_indices, slice):
+    values = (
+      default_field.unsqueeze(0)
+      if entity_indices == slice(None)
+      else default_field[entity_indices].unsqueeze(0)
+    )
+  else:
+    values = default_field.index_select(0, entity_indices).unsqueeze(0)
+  n_envs = env.num_envs if env_ids is None else int(env_ids.numel())
+  return values.expand((n_envs,) + values.shape[1:])
