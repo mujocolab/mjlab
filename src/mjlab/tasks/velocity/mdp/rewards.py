@@ -183,12 +183,10 @@ def body_angular_velocity_penalty(
   env: ManagerBasedRlEnv,
   asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
 ) -> torch.Tensor:
-  """Penalize excessive body angular velocities."""
+  """Sum squared world-frame X/Y angular velocities of the selected bodies."""
   asset: Entity = env.scene[asset_cfg.name]
-  ang_vel = asset.data.body_link_ang_vel_w[:, asset_cfg.body_ids, :]
-  ang_vel = ang_vel.squeeze(1)
-  ang_vel_xy = ang_vel[:, :2]  # Don't penalize z-angular velocity.
-  return torch.sum(torch.square(ang_vel_xy), dim=1)
+  ang_vel_xy = asset.data.body_link_ang_vel_w[:, asset_cfg.body_ids, :2]
+  return torch.sum(torch.square(ang_vel_xy), dim=(1, 2))
 
 
 def angular_momentum_penalty(
