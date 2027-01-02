@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 import mujoco
@@ -172,6 +173,20 @@ def geom_rgba(
   )
 
 
+def _validate_primitive_geom_ids(
+  env: ManagerBasedRlEnv, geom_ids: torch.Tensor
+) -> None:
+  geom_types = env.sim.mj_model.geom_type[geom_ids.cpu().numpy()]
+  unsupported = [
+    mujoco.mjtGeom(t).name for t in geom_types if t not in _PRIMITIVE_GEOMS
+  ]
+  if unsupported:
+    raise ValueError(
+      "dr.geom_size only supports primitive geom types (sphere, capsule, "
+      f"ellipsoid, cylinder, box). Got unsupported types: {unsupported}"
+    )
+
+
 @requires_model_fields("geom_size")
 def geom_size(
   env: ManagerBasedRlEnv,
@@ -188,7 +203,24 @@ def geom_size(
 
   Only primitive geom types (sphere, capsule, ellipsoid, cylinder, box) are supported.
   """
-  geom_ids = _randomize_model_field(
+  asset = env.scene[asset_cfg.name]
+  if isinstance(ranges, dict) and ranges and isinstance(next(iter(ranges)), str):
+    for pattern in ranges:
+      if not isinstance(pattern, str):
+        continue
+      matched = [n for n in asset.geom_names if re.fullmatch(pattern, n)]
+      if matched:
+        sub_cfg = SceneEntityCfg(asset_cfg.name, geom_names=tuple(matched))
+        sub_cfg.resolve(env.scene)
+        sub_ids = _get_entity_indices(
+          asset.indexing, sub_cfg, "geom", use_address=False
+        )
+        _validate_primitive_geom_ids(env, sub_ids)
+  else:
+    geom_ids = _get_entity_indices(asset.indexing, asset_cfg, "geom", use_address=False)
+    _validate_primitive_geom_ids(env, geom_ids)
+
+  _randomize_model_field(
     env,
     env_ids,
     "geom_size",
@@ -201,15 +233,6 @@ def geom_size(
     shared_random=shared_random,
     default_axes=[0, 1, 2],
   )
-  geom_types = env.sim.mj_model.geom_type[geom_ids.cpu().numpy()]
-  unsupported = [
-    mujoco.mjtGeom(t).name for t in geom_types if t not in _PRIMITIVE_GEOMS
-  ]
-  if unsupported:
-    raise ValueError(
-      "dr.geom_size only supports primitive geom types (sphere, capsule, "
-      f"ellipsoid, cylinder, box). Got unsupported types: {unsupported}"
-    )
 
 
 @requires_model_fields("geom_matid")
