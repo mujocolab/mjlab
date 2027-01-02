@@ -174,19 +174,28 @@ def matrix_from_quat(quaternions: torch.Tensor) -> torch.Tensor:
     """
     r, i, j, k = torch.unbind(quaternions, -1)
     # pyre-fixme[58]: `/` is not supported for operand types `float` and `Tensor`.
-    two_s = 2.0 / (quaternions * quaternions).sum(-1)
+    two_s = 2.0 / (r * r + i * i + j * j + k * k)
+    tii = two_s * (i * i)
+    tjj = two_s * (j * j)
+    tkk = two_s * (k * k)
+    tij = two_s * (i * j)
+    tik = two_s * (i * k)
+    tjk = two_s * (j * k)
+    tir = two_s * (i * r)
+    tjr = two_s * (j * r)
+    tkr = two_s * (k * r)
 
     o = torch.stack(
         (
-            1 - two_s * (j * j + k * k),
-            two_s * (i * j - k * r),
-            two_s * (i * k + j * r),
-            two_s * (i * j + k * r),
-            1 - two_s * (i * i + k * k),
-            two_s * (j * k - i * r),
-            two_s * (i * k - j * r),
-            two_s * (j * k + i * r),
-            1 - two_s * (i * i + j * j),
+            1.0 - (tjj + tkk),
+            tij - tkr,
+            tik + tjr,
+            tij + tkr,
+            1.0 - (tii + tkk),
+            tjk - tir,
+            tik - tjr,
+            tjk + tir,
+            1.0 - (tii + tjj),
         ),
         -1,
     )
@@ -444,19 +453,20 @@ def euler_xyz_from_quat(
     Reference:
         https://en.wikipedia.org/wiki/Conversion_between_quaternions_and_Euler_angles
     """
-    q_w, q_x, q_y, q_z = quat[:, 0], quat[:, 1], quat[:, 2], quat[:, 3]
+    q_w, q_x, q_y, q_z = quat.unbind(-1)
     # roll (x-axis rotation)
     sin_roll = 2.0 * (q_w * q_x + q_y * q_z)
-    cos_roll = 1 - 2 * (q_x * q_x + q_y * q_y)
+    cos_roll = 1.0 - 2.0 * (q_x * q_x + q_y * q_y)
     roll = torch.atan2(sin_roll, cos_roll)
 
-    # pitch (y-axis rotation)
+    # pitch (y-axis rotation); clamp before asin so |sin_pitch| > 1 from floating-point
+    # rounding yields exact +-pi/2 with finite gradients at gimbal lock.
     sin_pitch = 2.0 * (q_w * q_y - q_z * q_x)
-    pitch = torch.where(torch.abs(sin_pitch) >= 1, copysign(torch.pi / 2.0, sin_pitch), torch.asin(sin_pitch))
+    pitch = torch.asin(sin_pitch.clamp(-1.0, 1.0))
 
     # yaw (z-axis rotation)
     sin_yaw = 2.0 * (q_w * q_z + q_x * q_y)
-    cos_yaw = 1 - 2 * (q_y * q_y + q_z * q_z)
+    cos_yaw = 1.0 - 2.0 * (q_y * q_y + q_z * q_z)
     yaw = torch.atan2(sin_yaw, cos_yaw)
 
     if wrap_to_2pi:
@@ -558,18 +568,11 @@ def yaw_quat(quat: torch.Tensor) -> torch.Tensor:
     Returns:
         A quaternion with only yaw component.
     """
-    shape = quat.shape
-    quat_yaw = quat.view(-1, 4)
-    qw = quat_yaw[:, 0]
-    qx = quat_yaw[:, 1]
-    qy = quat_yaw[:, 2]
-    qz = quat_yaw[:, 3]
+    qw, qx, qy, qz = quat.unbind(-1)
     yaw = torch.atan2(2 * (qw * qz + qx * qy), 1 - 2 * (qy * qy + qz * qz))
-    quat_yaw = torch.zeros_like(quat_yaw)
-    quat_yaw[:, 3] = torch.sin(yaw / 2)
-    quat_yaw[:, 0] = torch.cos(yaw / 2)
-    quat_yaw = normalize(quat_yaw)
-    return quat_yaw.view(shape)
+    half_yaw = yaw * 0.5
+    zeros = torch.zeros_like(half_yaw)
+    return normalize(torch.stack((half_yaw.cos(), zeros, zeros, half_yaw.sin()), dim=-1))
 
 
 def quat_box_minus(q1: torch.Tensor, q2: torch.Tensor) -> torch.Tensor:
@@ -619,15 +622,19 @@ def quat_apply(quat: torch.Tensor, vec: torch.Tensor) -> torch.Tensor:
     Returns:
         The rotated vector in (x, y, z). Shape is (..., 3).
     """
-    # store shape
-    shape = vec.shape
-    # reshape to (N, 3) for multiplication
-    quat = quat.reshape(-1, 4)
-    vec = vec.reshape(-1, 3)
-    # extract components from quaternions
-    xyz = quat[:, 1:]
-    t = xyz.cross(vec, dim=-1) * 2
-    return (vec + quat[:, 0:1] * t + xyz.cross(t, dim=-1)).view(shape)
+    if quat.shape[:-1] == vec.shape[:-1]:
+        shape = vec.shape
+        quat_flat = quat.reshape(-1, 4)
+        vec_flat = vec.reshape(-1, 3)
+        xyz = quat_flat[:, 1:]
+        t = xyz.cross(vec_flat, dim=-1) * 2
+        return (vec_flat + quat_flat[:, 0:1] * t + xyz.cross(t, dim=-1)).view(shape)
+    batch_shape = torch.broadcast_shapes(quat.shape[:-1], vec.shape[:-1])
+    quat_b = quat.expand(*batch_shape, 4)
+    vec_b = vec.expand(*batch_shape, 3)
+    xyz = quat_b[..., 1:]
+    t = torch.linalg.cross(xyz, vec_b, dim=-1) * 2
+    return vec_b + quat_b[..., 0:1] * t + torch.linalg.cross(xyz, t, dim=-1)
 
 
 def quat_apply_inverse(quat: torch.Tensor, vec: torch.Tensor) -> torch.Tensor:
@@ -640,15 +647,19 @@ def quat_apply_inverse(quat: torch.Tensor, vec: torch.Tensor) -> torch.Tensor:
     Returns:
         The rotated vector in (x, y, z). Shape is (..., 3).
     """
-    # store shape
-    shape = vec.shape
-    # reshape to (N, 3) for multiplication
-    quat = quat.reshape(-1, 4)
-    vec = vec.reshape(-1, 3)
-    # extract components from quaternions
-    xyz = quat[:, 1:]
-    t = xyz.cross(vec, dim=-1) * 2
-    return (vec - quat[:, 0:1] * t + xyz.cross(t, dim=-1)).view(shape)
+    if quat.shape[:-1] == vec.shape[:-1]:
+        shape = vec.shape
+        quat_flat = quat.reshape(-1, 4)
+        vec_flat = vec.reshape(-1, 3)
+        xyz = quat_flat[:, 1:]
+        t = xyz.cross(vec_flat, dim=-1) * 2
+        return (vec_flat - quat_flat[:, 0:1] * t + xyz.cross(t, dim=-1)).view(shape)
+    batch_shape = torch.broadcast_shapes(quat.shape[:-1], vec.shape[:-1])
+    quat_b = quat.expand(*batch_shape, 4)
+    vec_b = vec.expand(*batch_shape, 3)
+    xyz = quat_b[..., 1:]
+    t = torch.linalg.cross(xyz, vec_b, dim=-1) * 2
+    return vec_b - quat_b[..., 0:1] * t + torch.linalg.cross(xyz, t, dim=-1)
 
 
 def quat_apply_yaw(quat: torch.Tensor, vec: torch.Tensor) -> torch.Tensor:
@@ -694,19 +705,18 @@ def skew_symmetric_matrix(vec: torch.Tensor) -> torch.Tensor:
     # check input is correct
     if vec.shape[-1] != 3:
         raise ValueError(f"Expected input vector shape mismatch: {vec.shape} != (..., 3).")
-    # unsqueeze the last dimension
     if vec.ndim == 1:
         vec = vec.unsqueeze(0)
-    # create a skew-symmetric matrix
-    skew_sym_mat = torch.zeros(vec.shape[0], 3, 3, device=vec.device, dtype=vec.dtype)
-    skew_sym_mat[:, 0, 1] = -vec[:, 2]
-    skew_sym_mat[:, 0, 2] = vec[:, 1]
-    skew_sym_mat[:, 1, 2] = -vec[:, 0]
-    skew_sym_mat[:, 1, 0] = vec[:, 2]
-    skew_sym_mat[:, 2, 0] = -vec[:, 1]
-    skew_sym_mat[:, 2, 1] = vec[:, 0]
-
-    return skew_sym_mat
+    x, y, z = vec.unbind(-1)
+    zero = torch.zeros_like(x)
+    return torch.stack(
+        (
+            zero, -z, y,
+            z, zero, -x,
+            -y, x, zero,
+        ),
+        dim=-1,
+    ).reshape(vec.shape[:-1] + (3, 3))
 
 
 """
@@ -871,10 +881,7 @@ def compute_pose_error(
     """
     # Compute quaternion error (i.e., difference quaternion)
     # Reference: https://personal.utdallas.edu/~sxb027100/dock/quaternion.html
-    # q_current_norm = q_current * q_current_conj
-    source_quat_norm = quat_mul(q01, quat_conjugate(q01))[:, 0]
-    # q_current_inv = q_current_conj / q_current_norm
-    source_quat_inv = quat_conjugate(q01) / source_quat_norm.unsqueeze(-1)
+    source_quat_inv = quat_inv(q01)
     # q_error = q_target * q_current_inv
     quat_error = quat_mul(q02, source_quat_inv)
 
@@ -911,21 +918,17 @@ def apply_delta_pose(
         A tuple containing the displaced position and orientation frames.
         Shape of the tensors are (N, 3) and (N, 4) respectively.
     """
-    # number of poses given
-    num_poses = source_pos.shape[0]
-    device = source_pos.device
-
-    # interpret delta_pose[:, 0:3] as target position displacements
-    target_pos = source_pos + delta_pose[:, 0:3]
-    # interpret delta_pose[:, 3:6] as target rotation displacements
-    rot_actions = delta_pose[:, 3:6]
-    angle = torch.linalg.vector_norm(rot_actions, dim=1)
+    # interpret delta_pose[..., 0:3] as target position displacements
+    target_pos = source_pos + delta_pose[..., 0:3]
+    # interpret delta_pose[..., 3:6] as target rotation displacements
+    rot_actions = delta_pose[..., 3:6]
+    angle = torch.linalg.vector_norm(rot_actions, dim=-1)
     safe_angle = torch.clamp_min(angle, eps)
     axis = rot_actions / safe_angle.unsqueeze(-1)
     # change from axis-angle to quat convention
-    identity_quat = torch.tensor([1.0, 0.0, 0.0, 0.0], device=device).repeat(num_poses, 1)
+    identity_quat = source_rot.new_tensor([1.0, 0.0, 0.0, 0.0])
     rot_delta_quat = torch.where(
-        angle.unsqueeze(-1).repeat(1, 4) > eps, quat_from_angle_axis(angle, axis), identity_quat
+        angle.unsqueeze(-1) > eps, quat_from_angle_axis(angle, axis), identity_quat
     )
     # TODO: Check if this is the correct order for this multiplication.
     target_rot = quat_mul(rot_delta_quat, source_rot)
@@ -1448,6 +1451,18 @@ Orientation Conversions
 """
 
 
+def _quat_mul_right_const(
+    q: torch.Tensor, cw: float, cx: float, cy: float, cz: float
+) -> torch.Tensor:
+    """Right-multiply quaternions of shape (..., 4) by a constant (cw, cx, cy, cz)."""
+    w1, x1, y1, z1 = q.unbind(-1)
+    w = w1 * cw - x1 * cx - y1 * cy - z1 * cz
+    x = w1 * cx + x1 * cw + y1 * cz - z1 * cy
+    y = w1 * cy - x1 * cz + y1 * cw + z1 * cx
+    z = w1 * cz + x1 * cy - y1 * cx + z1 * cw
+    return torch.stack((w, x, y, z), dim=-1)
+
+
 def convert_camera_frame_orientation_convention(
     orientation: torch.Tensor,
     origin: Literal["opengl", "ros", "world"] = "opengl",
@@ -1492,41 +1507,22 @@ def convert_camera_frame_orientation_convention(
     if target == origin:
         return orientation.clone()
 
-    # -- unify input type
+    # Right-multiplying by the fixed frame-change rotations keeps exact unit quaternions
+    # without intermediate matrix/Euler roundtrips and supports arbitrary (..., 4) shapes.
+    #   opengl -> ros:   q = (0, 1, 0, 0)
+    #   world  -> opengl: q = (0.5, 0.5, -0.5, -0.5)
+    #   opengl -> world:  q = (0.5, -0.5, 0.5, 0.5)
     if origin == "ros":
-        # convert from ros to opengl convention
-        rotm = matrix_from_quat(orientation)
-        rotm[:, :, 2] = -rotm[:, :, 2]
-        rotm[:, :, 1] = -rotm[:, :, 1]
-        # convert to opengl convention
-        quat_gl = quat_from_matrix(rotm)
+        quat_gl = _quat_mul_right_const(orientation, 0.0, 1.0, 0.0, 0.0)
     elif origin == "world":
-        # convert from world (x forward and z up) to opengl convention
-        rotm = matrix_from_quat(orientation)
-        rotm = torch.matmul(
-            rotm,
-            matrix_from_euler(torch.tensor([math.pi / 2, -math.pi / 2, 0], device=orientation.device), "XYZ"),
-        )
-        # convert to isaac-sim convention
-        quat_gl = quat_from_matrix(rotm)
+        quat_gl = _quat_mul_right_const(orientation, 0.5, 0.5, -0.5, -0.5)
     else:
         quat_gl = orientation
 
-    # -- convert to target convention
     if target == "ros":
-        # convert from opengl to ros convention
-        rotm = matrix_from_quat(quat_gl)
-        rotm[:, :, 2] = -rotm[:, :, 2]
-        rotm[:, :, 1] = -rotm[:, :, 1]
-        return quat_from_matrix(rotm)
+        return _quat_mul_right_const(quat_gl, 0.0, 1.0, 0.0, 0.0)
     elif target == "world":
-        # convert from opengl to world (x forward and z up) convention
-        rotm = matrix_from_quat(quat_gl)
-        rotm = torch.matmul(
-            rotm,
-            matrix_from_euler(torch.tensor([math.pi / 2, -math.pi / 2, 0], device=orientation.device), "XYZ").T,
-        )
-        return quat_from_matrix(rotm)
+        return _quat_mul_right_const(quat_gl, 0.5, -0.5, 0.5, 0.5)
     else:
         return quat_gl.clone()
 
