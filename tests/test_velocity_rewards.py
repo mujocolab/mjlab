@@ -5,12 +5,17 @@ from __future__ import annotations
 import math
 from unittest.mock import MagicMock, PropertyMock
 
+import pytest
 import torch
 
 from mjlab.managers.reward_manager import RewardManager, RewardTermCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
 from mjlab.sensor import ContactSensor, RayCastData, RayCastSensor, TerrainHeightSensor
-from mjlab.tasks.velocity.mdp.rewards import feet_swing_height, upright
+from mjlab.tasks.velocity.mdp.rewards import (
+  body_angular_velocity_penalty,
+  feet_swing_height,
+  upright,
+)
 from mjlab.utils.lab_api.math import quat_from_euler_xyz
 
 
@@ -265,3 +270,37 @@ def test_feet_swing_height_reset_clears_peak_heights():
   rewards = manager.compute(dt=0.02)
   expected = torch.tensor([0.0, 2.0 * (0.5 / 0.1 - 1.0) ** 2])
   torch.testing.assert_close(rewards, expected)
+
+
+@pytest.mark.parametrize(
+  ("body_ids", "expected"),
+  [
+    ([1], [25.0, 4.0]),
+    ([0, 2, 3], [179.0, 28.0]),
+    (slice(1, 4, 2), [138.0, 6.0]),
+    (slice(None), [204.0, 32.0]),
+  ],
+)
+def test_body_angular_velocity_penalty_selected_bodies(body_ids, expected):
+  """Penalize roll/pitch of all selected bodies, never yaw or other bodies."""
+  env = MagicMock()
+  env.num_envs = 2
+  env.device = "cpu"
+  asset = env.scene["robot"]
+  asset.body_names = ["root", "link1", "link2", "link3"]
+  asset.num_bodies = 4
+  asset.data.body_link_ang_vel_w = torch.tensor(
+    [
+      [[1.0, 2.0, 100.0], [3.0, 4.0, 200.0], [5.0, 6.0, 300.0], [7.0, 8.0, 400.0]],
+      [[0.0, 3.0, 100.0], [2.0, 0.0, 200.0], [4.0, 1.0, 300.0], [1.0, 1.0, 400.0]],
+    ]
+  )
+
+  cfg = RewardTermCfg(
+    func=body_angular_velocity_penalty,
+    weight=-1.0,
+    params={"asset_cfg": SceneEntityCfg("robot", body_ids=body_ids)},
+  )
+  manager = RewardManager({"ang_vel": cfg}, env, scale_by_dt=False)
+  rewards = manager.compute(dt=0.02)
+  torch.testing.assert_close(rewards, -torch.tensor(expected))
