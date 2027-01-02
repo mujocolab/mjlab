@@ -116,3 +116,39 @@ def test_action_history_reset(mock_env, action_term_cfg, device):
   assert torch.all(manager.action == 0.0)
   assert torch.all(manager.prev_action == 0.0)
   assert torch.all(manager.prev_prev_action == 0.0)
+
+
+def test_process_action_passes_device_buffer_slices_to_terms(mock_env, device):
+  """Action terms receive slices of the device-normalized self._action buffer."""
+  received: dict[str, torch.Tensor] = {}
+
+  def make_recording_term(name: str, dim: int):
+    def factory(env):
+      term = Mock()
+      term.action_dim = dim
+      term.raw_action = torch.zeros(env.num_envs, dim, device=env.device)
+      term.process_actions = lambda actions: received.__setitem__(name, actions)
+      term.apply_actions = Mock()
+      term.reset = Mock()
+      return term
+
+    return factory
+
+  cfg_a = Mock(entity_name="robot", build=make_recording_term("a", 2))
+  cfg_b = Mock(entity_name="robot", build=make_recording_term("b", 3))
+  manager = ActionManager({"a": cfg_a, "b": cfg_b}, mock_env)
+
+  # Pass a float64 tensor: copying into self._action converts to self._action's
+  # dtype/device and allocates a distinct storage from the caller's input.
+  raw = torch.arange(1, 21, dtype=torch.float64, device=device).reshape(4, 5)
+  manager.process_action(raw)
+
+  assert set(received.keys()) == {"a", "b"}
+  assert received["a"].data_ptr() == manager.action[:, 0:2].data_ptr()
+  assert received["b"].data_ptr() == manager.action[:, 2:5].data_ptr()
+  assert received["a"].dtype == manager.action.dtype
+  assert received["b"].dtype == manager.action.dtype
+  assert received["a"].device == manager.action.device
+  assert received["b"].device == manager.action.device
+  assert torch.allclose(received["a"], raw[:, 0:2].to(manager.action.dtype))
+  assert torch.allclose(received["b"], raw[:, 2:5].to(manager.action.dtype))

@@ -107,6 +107,9 @@ Changed
 Fixed
 ^^^^^
 
+- ``ActionManager.process_action`` now passes slices of the device-normalized
+  ``self._action`` buffer to each ``ActionTerm.process_actions`` call instead
+  of slicing the unmoved input tensor.
 - Joint actions now respect ``BaseActionCfg.preserve_order``.
 - Actions now only select targets driven by an actuator of their transmission type.
 - ``project_points()`` now keeps the leading dimension for a batch of one and

@@ -170,7 +170,7 @@ class ActionManager(ManagerBase):
     # Split the flat action vector and route each slice to its term.
     idx = 0
     for term in self._terms.values():
-      term_actions = action[:, idx : idx + term.action_dim]
+      term_actions = self._action[:, idx : idx + term.action_dim]
       term.process_actions(term_actions)
       idx += term.action_dim
 
