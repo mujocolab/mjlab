@@ -13,6 +13,7 @@ from mjlab.managers.observation_manager import (
 )
 from mjlab.utils.noise.noise_cfg import (
   ConstantNoiseCfg,
+  GaussianNoiseCfg,
   NoiseModelWithAdditiveBiasCfg,
   UniformNoiseCfg,
 )
@@ -404,3 +405,59 @@ def test_multiple_terms_with_different_noise(mock_env, device):
   # Concatenated: [1.1, 1.1, 6.0, 6.0]
   expected = torch.tensor([[1.1, 1.1, 6.0, 6.0]] * 4, device=device)
   assert torch.allclose(policy_obs, expected)
+
+
+@pytest.mark.parametrize(
+  ("n_min", "n_max"),
+  [
+    (1, 0),
+    (0, 0),
+    (1.0, 0),
+    (0, -1.0),
+    ((0.0, 2.0), (1.0, 1.0)),
+    ((-1.0, 0.5), (1.0, 0.5)),
+    (0.0, (1.0, 2.0)),
+    ((0.0, 1.0), 2.0),
+    ((0.0,), (1.0, 2.0)),
+    ((), ()),
+  ],
+)
+def test_uniform_noise_cfg_rejects_invalid_bounds(n_min, n_max):
+  """UniformNoiseCfg validates int and tuple bounds as well as floats."""
+  with pytest.raises(ValueError):
+    UniformNoiseCfg(n_min=n_min, n_max=n_max)
+
+
+def test_uniform_noise_cfg_accepts_valid_int_and_tuple_bounds():
+  """Valid int and tuple bounds construct cleanly."""
+  cfg_int = UniformNoiseCfg(n_min=-1, n_max=2)
+  assert cfg_int.n_min == -1 and cfg_int.n_max == 2
+  cfg_tuple = UniformNoiseCfg(n_min=(-1, 0), n_max=(1, 2))
+  assert cfg_tuple.n_min == (-1, 0) and cfg_tuple.n_max == (1, 2)
+
+
+@pytest.mark.parametrize(
+  ("mean", "std"),
+  [
+    (0.0, -1),
+    (0.0, 0),
+    (0.0, (0.1, 0.0)),
+    (0.0, (0.1, -0.5)),
+    ((0.0, 0.0), 1.0),
+    (0.0, (0.1, 0.2)),
+    ((0.0, 0.0), (0.1,)),
+    ((), ()),
+  ],
+)
+def test_gaussian_noise_cfg_rejects_invalid_std_or_shape(mean, std):
+  """GaussianNoiseCfg validates int and tuple std/mean parameters."""
+  with pytest.raises(ValueError):
+    GaussianNoiseCfg(mean=mean, std=std)
+
+
+def test_gaussian_noise_cfg_accepts_valid_int_and_tuple_params():
+  """Valid int and tuple mean/std construct cleanly."""
+  cfg_int = GaussianNoiseCfg(mean=0, std=1)
+  assert cfg_int.mean == 0 and cfg_int.std == 1
+  cfg_tuple = GaussianNoiseCfg(mean=(0.0, -1.0), std=(0.1, 1))
+  assert cfg_tuple.mean == (0.0, -1.0) and cfg_tuple.std == (0.1, 1)

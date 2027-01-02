@@ -64,7 +64,24 @@ class UniformNoiseCfg(NoiseCfg):
   n_max: NoiseParam = 1.0
 
   def __post_init__(self):
-    if isinstance(self.n_min, float) and isinstance(self.n_max, float):
+    min_is_tuple = isinstance(self.n_min, tuple)
+    max_is_tuple = isinstance(self.n_max, tuple)
+    if min_is_tuple != max_is_tuple:
+      raise ValueError("n_min and n_max must both be scalars or both be tuples")
+    if min_is_tuple and max_is_tuple:
+      if len(self.n_min) == 0 or len(self.n_max) == 0:
+        raise ValueError("n_min and n_max tuples must not be empty")
+      if len(self.n_min) != len(self.n_max):
+        raise ValueError(
+          f"n_min and n_max must have the same length, "
+          f"got {len(self.n_min)} and {len(self.n_max)}"
+        )
+      for lo, hi in zip(self.n_min, self.n_max, strict=True):
+        if lo >= hi:
+          raise ValueError(
+            f"n_min ({self.n_min}) must be less than n_max ({self.n_max})"
+          )
+    elif isinstance(self.n_min, (int, float)) and isinstance(self.n_max, (int, float)):
       if self.n_min >= self.n_max:
         raise ValueError(f"n_min ({self.n_min}) must be less than n_max ({self.n_max})")
 
@@ -92,7 +109,21 @@ class GaussianNoiseCfg(NoiseCfg):
   std: NoiseParam = 1.0
 
   def __post_init__(self):
-    if isinstance(self.std, float) and self.std <= 0:
+    mean_is_tuple = isinstance(self.mean, tuple)
+    std_is_tuple = isinstance(self.std, tuple)
+    if mean_is_tuple != std_is_tuple:
+      raise ValueError("mean and std must both be scalars or both be tuples")
+    if std_is_tuple and mean_is_tuple:
+      if len(self.mean) == 0 or len(self.std) == 0:
+        raise ValueError("mean and std tuples must not be empty")
+      if len(self.mean) != len(self.std):
+        raise ValueError(
+          f"mean and std must have the same length, "
+          f"got {len(self.mean)} and {len(self.std)}"
+        )
+      if any(s <= 0 for s in self.std):
+        raise ValueError(f"std ({self.std}) must be positive")
+    elif isinstance(self.std, (int, float)) and self.std <= 0:
       raise ValueError(f"std ({self.std}) must be positive")
 
   @override

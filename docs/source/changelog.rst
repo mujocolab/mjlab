@@ -107,6 +107,9 @@ Changed
 Fixed
 ^^^^^
 
+- ``UniformNoiseCfg`` and ``GaussianNoiseCfg`` now validate ``int`` and
+  per-dimension ``tuple`` parameters (bounds, positivity, and matching shapes)
+  in ``__post_init__``.
 - Joint actions now respect ``BaseActionCfg.preserve_order``.
 - Actions now only select targets driven by an actuator of their transmission type.
 - ``project_points()`` now keeps the leading dimension for a batch of one and
