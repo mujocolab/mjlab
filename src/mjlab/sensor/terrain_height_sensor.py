@@ -68,17 +68,14 @@ class TerrainHeightSensor(RayCastSensor):
     normal_z = raw.normals_w[:, :, 2].view(B, F, N)
 
     # Backface hit: ray hit the underside of geometry (normal_z < 0).
-    # This means the ray origin is inside terrain, so clearance is 0.
-    backface = (dists >= 0) & (normal_z < 0)
-    heights = torch.where(backface, torch.zeros_like(heights), heights)
-
-    # True miss: no intersection at all.
+    # True miss: no intersection at all (dists < 0). Backface and miss are
+    # disjoint, so we can combine them without full-size zero/fallback copies.
     miss = dists < 0
-    all_miss = miss.all(dim=-1, keepdim=True).expand_as(miss)  # [B, F, N]
-    fallback = frame_z.unsqueeze(-1).clamp(0, self.cfg.max_distance)
-    fallback = fallback.expand_as(heights)  # [B, F, N]
+    backface = (~miss) & (normal_z < 0)
+    fallback = frame_z.unsqueeze(-1).clamp(0.0, self.cfg.max_distance)
+    all_miss = miss.all(dim=-1, keepdim=True)  # [B, F, 1]
     miss_value = torch.where(all_miss, fallback, self.cfg.max_distance)
-    heights = torch.where(miss, miss_value, heights)
+    heights = torch.where(miss, miss_value, torch.where(backface, 0.0, heights))
 
     reduction = self.cfg.reduction
     if reduction == "min":
@@ -92,4 +89,13 @@ class TerrainHeightSensor(RayCastSensor):
     else:
       raise ValueError(f"Unknown reduction: {reduction!r}")
 
-    return TerrainHeightData(**vars(raw), heights=reduced)
+    return TerrainHeightData(
+      distances=raw.distances,
+      normals_w=raw.normals_w,
+      hit_pos_w=raw.hit_pos_w,
+      pos_w=raw.pos_w,
+      quat_w=raw.quat_w,
+      frame_pos_w=raw.frame_pos_w,
+      frame_quat_w=raw.frame_quat_w,
+      heights=reduced,
+    )

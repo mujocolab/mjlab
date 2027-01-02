@@ -186,3 +186,36 @@ def test_terrain_normal_from_sensors():
   expected = torch.tensor([0.0, 0.0, 1.0])
   for b in range(B):
     torch.testing.assert_close(normal[b], expected, atol=1e-4, rtol=1e-4)
+
+
+def test_fit_terrain_normal_matches_eigh_and_preserves_dtype():
+  """Closed-form 3x3 solver matches covariance eigh across tilts, scales, and dtypes."""
+  torch.manual_seed(123)
+  B, N = 32, 32
+  for dtype, atol in ((torch.float32, 1e-4), (torch.float64, 1e-6)):
+    slopes = torch.linspace(-3.0, 3.0, B, dtype=dtype)
+    x = torch.randn(B, N, dtype=dtype)
+    y = torch.randn(B, N, dtype=dtype)
+    z = slopes[:, None] * x + 0.5 * y
+    for scale in (1e-5, 1.0, 1e4):
+      points = torch.stack((x, y, z), dim=-1) * scale
+      valid = torch.ones(B, N, dtype=torch.bool)
+      valid[:, ::5] = False
+      points[:, ::5, 2] = 999.0
+
+      normal = fit_terrain_normal(points, valid)
+      assert normal.dtype == dtype
+
+      # Exact expected plane normal for z = slope * x + 0.5 * y.
+      expected = torch.stack(
+        (-slopes, torch.full_like(slopes, -0.5), torch.ones_like(slopes)), dim=-1
+      )
+      expected = expected / expected.norm(dim=-1, keepdim=True)
+      torch.testing.assert_close(normal, expected, atol=atol, rtol=atol)
+
+  # Isotropic (spherical) covariance has no unique plane normal -> fallback to up.
+  pts_sphere = torch.tensor(
+    [[[1.0, 0.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]]
+  )
+  normal_sphere = fit_terrain_normal(pts_sphere, torch.ones(1, 4, dtype=torch.bool))
+  torch.testing.assert_close(normal_sphere, torch.tensor([[0.0, 0.0, 1.0]]))
