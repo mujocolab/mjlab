@@ -97,6 +97,10 @@ Changed
   VOLTAGE mode rejects ``voltage_limit`` and ``slew_rate``.
 - Task runners upload exported ONNX policies through the log writer instead of
   ``wandb.save``, and name the run in the ONNX metadata after the log directory.
+- Optimized ``RayCastSensor.prepare_rays``, ``_extract_yaw_rotation``, and
+  ``RingPatternCfg.generate_rays`` to avoid redundant offset/direction transforms,
+  per-step Warp tensor wrapper lookups, and the GPU-CPU synchronization in the
+  yaw pitch-singularity check.
 - Bumped ``rsl-rl-lib`` from 5.5.0 to 5.5.1. This removes the need for capping
   ``wandb`` below 0.29.
 
@@ -142,8 +146,9 @@ Fixed
   face plane outside the geom.
 - ``BuiltinPdActuator`` now sends position and velocity targets to the right
   elements when ``EntityCfg.sort_actuators=True``. Contribution by @saikishor.
-- Pinhole ray patterns created from an intrinsic matrix now respect both focal
-  lengths and an off-center principal point.
+- Pinhole ray patterns created from an intrinsic matrix or from a MuJoCo camera with
+  ``sensorsize > 0`` now respect both focal lengths, off-center principal points,
+  and image-to-sensor aspect fitting.
 - Observations no longer read sensor data cached before the ``forward()`` at the
   end of ``step()``, which made contact observations depend on whether another
   environment reset that step. The simulation now invalidates sensor caches

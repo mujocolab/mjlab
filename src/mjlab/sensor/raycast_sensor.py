@@ -191,23 +191,37 @@ class PinholeCameraPatternCfg:
       Tuple of (local_offsets [N, 3], local_directions [N, 3]).
     """
     # Resolve camera parameters.
+    sensor_intrinsics: tuple[float, float, float, float, float, float] | None = None
     if self._camera_name is not None:
       if mj_model is None:
         raise ValueError("MuJoCo model required when using from_mujoco_camera()")
       # Get parameters from MuJoCo camera.
       cam_id = mj_model.camera(self._camera_name).id
-      width, height = mj_model.cam_resolution[cam_id]
+      width, height = (
+        int(mj_model.cam_resolution[cam_id, 0]),
+        int(mj_model.cam_resolution[cam_id, 1]),
+      )
 
       # MuJoCo has two camera modes:
-      # 1. fovy mode: sensorsize is zero, use cam_fovy directly
-      # 2. Physical sensor mode: sensorsize > 0, compute from focal/sensorsize
+      # 1. Physical sensor mode: sensorsize > 0, use cam_intrinsic [fx, fy, cx, cy]
+      # 2. fovy mode: sensorsize is zero, use cam_fovy directly
       sensorsize = mj_model.cam_sensorsize[cam_id]
       if sensorsize[0] > 0 and sensorsize[1] > 0:
-        # Physical sensor model.
         intrinsic = mj_model.cam_intrinsic[cam_id]  # [fx, fy, cx, cy]
-        focal = intrinsic[:2]  # [fx, fy]
-        h_fov_rad = 2 * math.atan(sensorsize[0] / (2 * focal[0]))
-        v_fov_rad = 2 * math.atan(sensorsize[1] / (2 * focal[1]))
+        fx, fy, cx, cy = (
+          float(intrinsic[0]),
+          float(intrinsic[1]),
+          float(intrinsic[2]),
+          float(intrinsic[3]),
+        )
+        sensor_w, sensor_h = float(sensorsize[0]), float(sensorsize[1])
+        target_aspect = width / height
+        sensor_aspect = sensor_w / sensor_h
+        if target_aspect > sensor_aspect:
+          sensor_h = sensor_w / target_aspect
+        elif target_aspect < sensor_aspect:
+          sensor_w = sensor_h * target_aspect
+        sensor_intrinsics = (fx, fy, cx, cy, sensor_w, sensor_h)
       else:
         # Read vertical FOV directly from MuJoCo.
         v_fov_rad = math.radians(mj_model.cam_fovy[cam_id])
@@ -228,6 +242,14 @@ class PinholeCameraPatternCfg:
       fx, fy, cx, cy = self._intrinsics
       x = (cols - cx) / fx
       y = (cy - rows) / fy
+    elif sensor_intrinsics is not None:
+      fx, fy, cx, cy, sensor_w, sensor_h = sensor_intrinsics
+      left = -(0.5 * sensor_w - cx) / fx
+      right = (0.5 * sensor_w + cx) / fx
+      top = (0.5 * sensor_h - cy) / fy
+      bottom = -(0.5 * sensor_h + cy) / fy
+      x = left + (right - left) * (cols / width)
+      y = top + (bottom - top) * (rows / height)
     else:
       x = (cols / width * 2 - 1) * math.tan(h_fov_rad / 2)
       y = (1 - rows / height * 2) * math.tan(v_fov_rad / 2)
@@ -314,24 +336,22 @@ class RingPatternCfg:
     offsets: list[torch.Tensor] = []
 
     if self.include_center:
-      offsets.append(torch.zeros(3, device=device, dtype=torch.float32))
+      offsets.append(torch.zeros((1, 3), device=device, dtype=torch.float32))
 
     for ring in self.rings:
-      for i in range(ring.num_samples):
-        angle = 2.0 * math.pi * i / ring.num_samples
-        offsets.append(
-          torch.tensor(
-            [
-              ring.radius * math.cos(angle),
-              ring.radius * math.sin(angle),
-              0.0,
-            ],
-            device=device,
-            dtype=torch.float32,
-          )
-        )
+      if ring.num_samples <= 0:
+        continue
+      angles = torch.arange(ring.num_samples, device=device, dtype=torch.float32) * (
+        2.0 * math.pi / ring.num_samples
+      )
+      ring_offsets = torch.zeros(
+        (ring.num_samples, 3), device=device, dtype=torch.float32
+      )
+      ring_offsets[:, 0] = ring.radius * torch.cos(angles)
+      ring_offsets[:, 1] = ring.radius * torch.sin(angles)
+      offsets.append(ring_offsets)
 
-    local_offsets = torch.stack(offsets)  # [N, 3]
+    local_offsets = torch.cat(offsets, dim=0)  # [N, 3]
     num_rays = local_offsets.shape[0]
 
     direction = torch.tensor(self.direction, device=device, dtype=torch.float32)
@@ -479,10 +499,14 @@ class RayCastSensor(Sensor[RayCastData]):
 
     self._local_offsets: torch.Tensor | None = None
     self._local_directions: torch.Tensor | None = None  # [rays_per_frame, 3]
+    self._uniform_direction: torch.Tensor | None = None  # [3] when all rays match
+    self._has_nonzero_offsets: bool = True
     self._num_rays: int = 0
 
     self._ray_pnt: wp.array | None = None
     self._ray_vec: wp.array | None = None
+    self._ray_pnt_torch: torch.Tensor | None = None
+    self._ray_vec_torch: torch.Tensor | None = None
     self._ray_dist: wp.array | None = None
     self._ray_geomid: wp.array | None = None
     self._ray_normal: wp.array | None = None
@@ -557,11 +581,19 @@ class RayCastSensor(Sensor[RayCastData]):
     self._local_offsets, self._local_directions = pattern.generate_rays(
       mj_model, device
     )
+    first_dir = self._local_directions[:1]
+    if torch.equal(self._local_directions, first_dir.expand_as(self._local_directions)):
+      self._uniform_direction = first_dir.squeeze(0).contiguous()
+    else:
+      self._uniform_direction = None
+    self._has_nonzero_offsets = bool(torch.any(self._local_offsets != 0).item())
     self._num_rays_per_frame = self._local_offsets.shape[0]
     self._num_rays = self._num_frames * self._num_rays_per_frame
 
     self._ray_pnt = wp.zeros((num_envs, self._num_rays), dtype=wp.vec3, device=device)
     self._ray_vec = wp.zeros((num_envs, self._num_rays), dtype=wp.vec3, device=device)
+    self._ray_pnt_torch = wp.to_torch(self._ray_pnt).view(num_envs, self._num_rays, 3)
+    self._ray_vec_torch = wp.to_torch(self._ray_vec).view(num_envs, self._num_rays, 3)
     self._ray_dist = wp.zeros((num_envs, self._num_rays), dtype=float, device=device)
     self._ray_geomid = wp.zeros((num_envs, self._num_rays), dtype=int, device=device)
     self._ray_normal = wp.zeros(
@@ -756,25 +788,37 @@ class RayCastSensor(Sensor[RayCastData]):
     B, F = frame_pos.shape[:2]
     N = self._num_rays_per_frame
 
-    # Compute alignment rotation for all frames at once.
+    # Compute alignment rotation for all frames at once: [B*F, 3, 3].
     rot_mat = self._compute_alignment_rotation(frame_mat.reshape(B * F, 3, 3)).reshape(
       B, F, 3, 3
     )
 
-    # Compute world offsets and directions: [B, F, N, 3].
-    world_offsets = torch.einsum("bfij,nj->bfni", rot_mat, self._local_offsets)
-    world_origins = frame_pos[:, :, None, :] + world_offsets
-    world_rays = torch.einsum("bfij,nj->bfni", rot_mat, self._local_directions)
+    # Compute world origins [B, F*N, 3]; skip offset matmul when all offsets are zero.
+    if self._has_nonzero_offsets:
+      world_offsets = torch.einsum("bfij,nj->bfni", rot_mat, self._local_offsets)
+      world_origins_flat = (frame_pos[:, :, None, :] + world_offsets).reshape(
+        B, F * N, 3
+      )
+    else:
+      world_origins_flat = (
+        frame_pos[:, :, None, :].expand(B, F, N, 3).reshape(B, F * N, 3)
+      )
 
-    # Flatten to [B, F*N, 3] for raycasting.
-    world_origins_flat = world_origins.reshape(B, F * N, 3)
-    world_rays_flat = world_rays.reshape(B, F * N, 3)
+    if self._uniform_direction is not None:
+      world_dir_per_frame = torch.einsum(
+        "bfij,j->bfi", rot_mat, self._uniform_direction
+      )
+      world_rays_flat = (
+        world_dir_per_frame.unsqueeze(2).expand(B, F, N, 3).reshape(B, F * N, 3)
+      )
+    else:
+      world_rays_flat = torch.einsum(
+        "bfij,nj->bfni", rot_mat, self._local_directions
+      ).reshape(B, F * N, 3)
 
-    assert self._ray_pnt is not None and self._ray_vec is not None
-    pnt_torch = wp.to_torch(self._ray_pnt).view(B, self._num_rays, 3)
-    vec_torch = wp.to_torch(self._ray_vec).view(B, self._num_rays, 3)
-    pnt_torch.copy_(world_origins_flat)
-    vec_torch.copy_(world_rays_flat)
+    assert self._ray_pnt_torch is not None and self._ray_vec_torch is not None
+    self._ray_pnt_torch.copy_(world_origins_flat)
+    self._ray_vec_torch.copy_(world_rays_flat)
 
     # Cache for postprocess_rays() and debug_vis().
     self._cached_world_origins = world_origins_flat
@@ -862,47 +906,29 @@ class RayCastSensor(Sensor[RayCastData]):
   def _extract_yaw_rotation(self, rot_mat: torch.Tensor) -> torch.Tensor:
     """Extract yaw-only rotation matrix (rotation around Z axis).
 
-    Handles the singularity at ±90° pitch by falling back to the Y-axis
-    when the X-axis projection onto the XY plane is too small.
+    Handles the singularity at ±90° pitch branchlessly by falling back to
+    the Y-axis when the X-axis projection onto the XY plane is too small,
+    avoiding host-device synchronization on GPU.
     """
     batch_size = rot_mat.shape[0]
-    device = rot_mat.device
-    dtype = rot_mat.dtype
 
-    # Project X-axis onto XY plane.
-    x_axis = rot_mat[:, :, 0]  # First column [B, 3]
-    x_proj = x_axis.clone()
-    x_proj[:, 2] = 0  # Zero out Z component
-    x_norm = x_proj.norm(dim=1)  # [B]
+    # Project X-axis onto XY plane: [B, 2]. Compare squared norm against 0.1^2.
+    x_xy = rot_mat[:, :2, 0]
+    x_norm_sq = x_xy[:, 0] * x_xy[:, 0] + x_xy[:, 1] * x_xy[:, 1]
+    singular = x_norm_sq < 0.01  # [B]
 
-    # Check for singularity (X-axis nearly vertical).
-    threshold = 0.1
-    singular = x_norm < threshold  # [B]
+    # Fallback for singular cases: project Y-axis onto XY and rotate -90° around Z.
+    # [y_x, y_y] -> [y_y, -y_x]
+    y_xy = rot_mat[:, :2, 1]
+    inv_y = (y_xy[:, 0] * y_xy[:, 0] + y_xy[:, 1] * y_xy[:, 1]).clamp(min=1e-12).rsqrt()
+    x_from_y = torch.stack((y_xy[:, 1] * inv_y, -y_xy[:, 0] * inv_y), dim=-1)
 
-    # For singular cases, use Y-axis instead.
-    if singular.any():
-      y_axis = rot_mat[:, :, 1]  # Second column [B, 3]
-      y_proj = y_axis.clone()
-      y_proj[:, 2] = 0
-      y_norm = y_proj.norm(dim=1).clamp(min=1e-6)
-      y_proj = y_proj / y_norm.unsqueeze(-1)
-      # Y-axis points left; rotate -90° around Z to get forward direction.
-      # [y_x, y_y] -> [y_y, -y_x]
-      x_from_y = torch.zeros_like(y_proj)
-      x_from_y[:, 0] = y_proj[:, 1]
-      x_from_y[:, 1] = -y_proj[:, 0]
-      x_proj[singular] = x_from_y[singular]
-      x_norm[singular] = 1.0  # Already normalized
-
-    # Normalize X projection.
-    x_norm = x_norm.clamp(min=1e-6)
-    x_proj = x_proj / x_norm.unsqueeze(-1)
-
-    # Build yaw-only rotation matrix.
-    yaw_mat = torch.zeros((batch_size, 3, 3), device=device, dtype=dtype)
-    yaw_mat[:, 0, 0] = x_proj[:, 0]
-    yaw_mat[:, 1, 0] = x_proj[:, 1]
-    yaw_mat[:, 0, 1] = -x_proj[:, 1]
-    yaw_mat[:, 1, 1] = x_proj[:, 0]
-    yaw_mat[:, 2, 2] = 1
-    return yaw_mat
+    xy = torch.where(singular.unsqueeze(-1), x_from_y, x_xy)
+    inv_x = (xy[:, 0] * xy[:, 0] + xy[:, 1] * xy[:, 1]).clamp(min=1e-12).rsqrt()
+    c = xy[:, 0] * inv_x
+    s = xy[:, 1] * inv_x
+    zeros = torch.zeros_like(c)
+    ones = torch.ones_like(c)
+    return torch.stack((c, -s, zeros, s, c, zeros, zeros, zeros, ones), dim=-1).reshape(
+      batch_size, 3, 3
+    )
