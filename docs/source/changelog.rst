@@ -71,6 +71,10 @@ Changed
   instead of ``mujoco``. To upgrade an existing environment, run
   ``uv sync --reinstall-package mujoco-core``: removing ``mujoco`` deletes files that
   ``mujoco-core`` shares with it.
+- ``WarpBridge`` now binds cached ``TorchArray`` and nested bridge attributes
+  directly onto the instance dictionary to bypass Python ``__getattr__``
+  dispatch on repeated simulation field accesses, and ``TorchArray`` uses
+  ``__slots__`` and a fast path in ``__torch_function__``.
 - ``EntityData`` position accessors read positions directly, avoiding unused
   quaternion calculations and full-pose allocations.
 - ``requires_model_fields`` no longer takes ``recompute``: the event manager infers
