@@ -97,6 +97,9 @@ Changed
   VOLTAGE mode rejects ``voltage_limit`` and ``slew_rate``.
 - Task runners upload exported ONNX policies through the log writer instead of
   ``wandb.save``, and name the run in the ONNX metadata after the log directory.
+- Optimized ``NoiseCfg`` tensor caching and scalar ``UniformNoiseCfg`` /
+  ``GaussianNoiseCfg`` sampling to use fused in-place ``uniform_`` / ``normal_``
+  fills and avoid per-step device-string formatting and repeated span computation.
 - Bumped ``rsl-rl-lib`` from 5.5.0 to 5.5.1. This removes the need for capping
   ``wandb`` below 0.29.
 
@@ -246,6 +249,8 @@ Fixed
 - ``train`` now falls back to the CPU with a warning when no CUDA GPU is found, e.g.
   on macOS. Previously the default ``--gpu-ids "[0]"`` raised an ``IndexError``
   unless ``--gpu-ids None`` was passed.
+- ``NoiseCfg`` cached parameter tensors now match the input tensor dtype and
+  invalidate when noise parameters are mutated in place.
 
 Version 1.6.0 (August 8, 2026)
 ------------------------------

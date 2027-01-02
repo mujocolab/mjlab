@@ -23,17 +23,59 @@ class NoiseCfg(abc.ABC):
   _tensor_cache: dict[str, dict[str, torch.Tensor]] = field(
     default_factory=dict, init=False, repr=False
   )
+  # Fast hot-path cache keyed by (device, dtype) -> {name: (raw_value, tensor)}
+  # to avoid str(device) allocations and nested dict lookups on every step.
+  _fast_cache: (
+    tuple[torch.device, torch.dtype, dict[str, tuple[NoiseParam, torch.Tensor]]] | None
+  ) = field(default=None, init=False, repr=False)
+  # Cached (n_min_tensor_id, n_max_tensor_id, span) for tuple UniformNoiseCfg.
+  _span_cache: tuple[int, int, torch.Tensor] | None = field(
+    default=None, init=False, repr=False
+  )
 
   def _get_cached_tensor(
-    self, name: str, value: NoiseParam, device: torch.device
+    self,
+    name: str,
+    value: NoiseParam,
+    device: torch.device,
+    dtype: torch.dtype = torch.float32,
   ) -> torch.Tensor:
-    """Get a cached tensor for the given parameter on the specified device."""
+    """Get a cached tensor for the given parameter on the specified device and dtype."""
+    fast = self._fast_cache
+    if fast is not None and fast[0] == device and fast[1] == dtype:
+      entry = fast[2].get(name)
+      if entry is not None and entry[0] == value:
+        return entry[1]
+
     device_key = str(device)
-    if device_key not in self._tensor_cache:
-      self._tensor_cache[device_key] = {}
-    if name not in self._tensor_cache[device_key]:
-      self._tensor_cache[device_key][name] = torch.tensor(value, device=device)
-    return self._tensor_cache[device_key][name]
+    by_name = self._tensor_cache.get(device_key)
+    if by_name is None:
+      by_name = {}
+      self._tensor_cache[device_key] = by_name
+    existing = by_name.get(name)
+    if existing is not None and existing.dtype == dtype:
+      expected = torch.tensor(value, device=device, dtype=dtype)
+      if torch.equal(existing, expected):
+        self._store_fast_cache(device, dtype, name, value, existing)
+        return existing
+    tensor = torch.tensor(value, device=device, dtype=dtype)
+    by_name[name] = tensor
+    self._store_fast_cache(device, dtype, name, value, tensor)
+    return tensor
+
+  def _store_fast_cache(
+    self,
+    device: torch.device,
+    dtype: torch.dtype,
+    name: str,
+    value: NoiseParam,
+    tensor: torch.Tensor,
+  ) -> None:
+    fast = self._fast_cache
+    if fast is not None and fast[0] == device and fast[1] == dtype:
+      fast[2][name] = (value, tensor)
+    else:
+      self._fast_cache = (device, dtype, {name: (value, tensor)})
 
   @abc.abstractmethod
   def apply(self, data: torch.Tensor) -> torch.Tensor:
@@ -46,14 +88,16 @@ class ConstantNoiseCfg(NoiseCfg):
 
   @override
   def apply(self, data: torch.Tensor) -> torch.Tensor:
-    bias = self._get_cached_tensor("bias", self.bias, data.device)
+    bias = self._get_cached_tensor("bias", self.bias, data.device, data.dtype)
 
     if self.operation == "add":
       return data + bias
     elif self.operation == "scale":
       return data * bias
     elif self.operation == "abs":
-      return torch.zeros_like(data) + bias
+      if isinstance(self.bias, (int, float)):
+        return torch.full_like(data, float(self.bias))
+      return bias.expand_as(data).clone()
     else:
       raise ValueError(f"Unsupported noise operation: {self.operation}")
 
@@ -70,11 +114,32 @@ class UniformNoiseCfg(NoiseCfg):
 
   @override
   def apply(self, data: torch.Tensor) -> torch.Tensor:
-    n_min = self._get_cached_tensor("n_min", self.n_min, data.device)
-    n_max = self._get_cached_tensor("n_max", self.n_max, data.device)
-
-    # Generate uniform noise in [0, 1) and scale to [n_min, n_max).
-    noise = torch.rand_like(data) * (n_max - n_min) + n_min
+    if isinstance(self.n_min, (int, float)) and isinstance(self.n_max, (int, float)):
+      fast = self._fast_cache
+      if (
+        fast is None
+        or fast[0] != data.device
+        or fast[1] != data.dtype
+        or fast[2].get("n_min", (None, None))[0] != self.n_min
+        or fast[2].get("n_max", (None, None))[0] != self.n_max
+      ):
+        self._get_cached_tensor("n_min", self.n_min, data.device, data.dtype)
+        self._get_cached_tensor("n_max", self.n_max, data.device, data.dtype)
+      noise = torch.empty_like(data).uniform_(float(self.n_min), float(self.n_max))
+    else:
+      n_min = self._get_cached_tensor("n_min", self.n_min, data.device, data.dtype)
+      n_max = self._get_cached_tensor("n_max", self.n_max, data.device, data.dtype)
+      span_cache = self._span_cache
+      if (
+        span_cache is not None
+        and span_cache[0] == id(n_min)
+        and span_cache[1] == id(n_max)
+      ):
+        span = span_cache[2]
+      else:
+        span = n_max - n_min
+        self._span_cache = (id(n_min), id(n_max), span)
+      noise = torch.rand_like(data).mul_(span).add_(n_min)
 
     if self.operation == "add":
       return data + noise
@@ -97,11 +162,22 @@ class GaussianNoiseCfg(NoiseCfg):
 
   @override
   def apply(self, data: torch.Tensor) -> torch.Tensor:
-    mean = self._get_cached_tensor("mean", self.mean, data.device)
-    std = self._get_cached_tensor("std", self.std, data.device)
-
-    # Generate standard normal noise and scale.
-    noise = mean + std * torch.randn_like(data)
+    if isinstance(self.mean, (int, float)) and isinstance(self.std, (int, float)):
+      fast = self._fast_cache
+      if (
+        fast is None
+        or fast[0] != data.device
+        or fast[1] != data.dtype
+        or fast[2].get("mean", (None, None))[0] != self.mean
+        or fast[2].get("std", (None, None))[0] != self.std
+      ):
+        self._get_cached_tensor("mean", self.mean, data.device, data.dtype)
+        self._get_cached_tensor("std", self.std, data.device, data.dtype)
+      noise = torch.empty_like(data).normal_(float(self.mean), float(self.std))
+    else:
+      mean = self._get_cached_tensor("mean", self.mean, data.device, data.dtype)
+      std = self._get_cached_tensor("std", self.std, data.device, data.dtype)
+      noise = mean + std * torch.randn_like(data)
 
     if self.operation == "add":
       return data + noise
